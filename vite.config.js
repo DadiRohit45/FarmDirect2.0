@@ -56,23 +56,26 @@ const upstreamAgent = new https.Agent({
 })
 
 const EXACT_ALLOWED_HOSTS = new Set([
+  'farmdirect-backend-v8hb.onrender.com',
   'farmdirect-backend.onrender.com',
   'farmdirect-api.onrender.com',
   'api.farmdirect.in',
   'farmdirect.in'
 ])
 
-const PRIVATE_OR_LOCAL_HOST_REGEX = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|::1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+)$/i
+const RENDER_SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$/
+const FARMDIRECT_SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.farmdirect\.in$/
+const PRIVATE_OR_LOCAL_HOST_REGEX = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\d{1,3}(?:\.\d{1,3}){3}|\[.*\])$/i
 
 function isAllowedProductionHost(hostname, extraHostsRaw = '') {
   if (!hostname) return false
   const host = hostname.toLowerCase().trim()
-  if (PRIVATE_OR_LOCAL_HOST_REGEX.test(host) || host.endsWith('.local')) {
+  if (!host || PRIVATE_OR_LOCAL_HOST_REGEX.test(host) || host.endsWith('.local')) {
     return false
   }
   if (EXACT_ALLOWED_HOSTS.has(host)) return true
-  if (host.endsWith('.onrender.com') && host.length > '.onrender.com'.length) return true
-  if (host.endsWith('.farmdirect.in') && host.length > '.farmdirect.in'.length) return true
+  if (RENDER_SUBDOMAIN_REGEX.test(host)) return true
+  if (FARMDIRECT_SUBDOMAIN_REGEX.test(host)) return true
   if (extraHostsRaw) {
     const extras = new Set(extraHostsRaw.split(',').map(h => h.trim().toLowerCase()).filter(Boolean))
     if (extras.has(host)) return true

@@ -21,6 +21,14 @@ test('Security Allowlist: getBackendUrl formats paths correctly', () => {
 
 test('Production URL Validation: Accepts valid HTTPS Render and farmdirect.in origins', () => {
   assert.strictEqual(
+    validateProductionBackendUrl('https://farmdirect-backend-v8hb.onrender.com'),
+    'https://farmdirect-backend-v8hb.onrender.com'
+  );
+  assert.strictEqual(
+    validateProductionBackendUrl('https://farmdirect-backend-v8hb.onrender.com/'),
+    'https://farmdirect-backend-v8hb.onrender.com'
+  );
+  assert.strictEqual(
     validateProductionBackendUrl('https://farmdirect-backend.onrender.com/'),
     'https://farmdirect-backend.onrender.com'
   );
@@ -38,17 +46,23 @@ test('Production URL Validation: Accepts valid HTTPS Render and farmdirect.in or
   );
 });
 
-test('Production URL Validation: Rejects localhost, plain HTTP, embedded credentials, and private IPs', () => {
+test('Production URL Validation: Rejects localhost, plain HTTP, malformed Render hosts, credentials, and IPs', () => {
   assert.throws(() => validateProductionBackendUrl(''), /must be configured/);
-  assert.throws(() => validateProductionBackendUrl('http://farmdirect-backend.onrender.com'), /must use HTTPS/);
+  assert.throws(() => validateProductionBackendUrl('http://farmdirect-backend-v8hb.onrender.com'), /must use HTTPS/);
   assert.throws(() => validateProductionBackendUrl('https://localhost:8000'), /is not allowed/);
   assert.throws(() => validateProductionBackendUrl('https://127.0.0.1:8000'), /is not allowed/);
+  assert.throws(() => validateProductionBackendUrl('https://[::1]:8000'), /is not allowed/);
   assert.throws(() => validateProductionBackendUrl('https://192.168.1.10'), /is not allowed/);
-  assert.throws(() => validateProductionBackendUrl('https://user:pass@farmdirect-backend.onrender.com'), /credentials/);
+  assert.throws(() => validateProductionBackendUrl('https://user:pass@farmdirect-backend-v8hb.onrender.com'), /credentials/);
+  assert.throws(() => validateProductionBackendUrl('https://onrender.com'), /is not allowed/);
+  assert.throws(() => validateProductionBackendUrl('https://-bad.onrender.com'), /is not allowed/);
+  assert.throws(() => validateProductionBackendUrl('https://nested.sub.onrender.com'), /is not allowed/);
+  assert.throws(() => validateProductionBackendUrl('https://onrender.com.evil.com'), /is not allowed/);
   assert.throws(() => validateProductionBackendUrl('https://evil-attacker.com'), /is not allowed/);
   assert.strictEqual(isAllowedProductionHost('localhost'), false);
   assert.strictEqual(isAllowedProductionHost('onrender.com'), false);
-  assert.strictEqual(isAllowedProductionHost('farmdirect-backend.onrender.com'), true);
+  assert.strictEqual(isAllowedProductionHost('nested.sub.onrender.com'), false);
+  assert.strictEqual(isAllowedProductionHost('farmdirect-backend-v8hb.onrender.com'), true);
 });
 
 test('OTP Validation Form Logic: 6-digit regex validation', () => {

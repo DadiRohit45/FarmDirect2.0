@@ -6,29 +6,32 @@
  * - Deployed Render Django backend in production: VITE_DJANGO_API_URL
  *
  * Production Security Policy:
- * - Requires HTTPS protocol in production (never localhost, loopback, private IP, or plain HTTP).
- * - Permits verified Render (*.onrender.com) and farmdirect.in (*.farmdirect.in) deployments,
- *   plus any hostnames explicitly listed in VITE_ALLOWED_API_HOSTS.
+ * - Requires HTTPS protocol in production (never localhost, loopback, IP literals, or plain HTTP).
+ * - Permits known production hosts (including farmdirect-backend-v8hb.onrender.com)
+ *   and valid single-label Render subdomains (*.onrender.com) or *.farmdirect.in hosts.
  */
 
 const EXACT_ALLOWED_HOSTS = new Set([
+  'farmdirect-backend-v8hb.onrender.com',
   'farmdirect-backend.onrender.com',
   'farmdirect-api.onrender.com',
   'api.farmdirect.in',
   'farmdirect.in'
 ]);
 
-const PRIVATE_OR_LOCAL_HOST_REGEX = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|::1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+)$/i;
+const RENDER_SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$/;
+const FARMDIRECT_SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.farmdirect\.in$/;
+const PRIVATE_OR_LOCAL_HOST_REGEX = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\d{1,3}(?:\.\d{1,3}){3}|\[.*\])$/i;
 
 export function isAllowedProductionHost(hostname, extraHostsRaw = '') {
   if (!hostname || typeof hostname !== 'string') return false;
   const host = hostname.toLowerCase().trim();
-  if (PRIVATE_OR_LOCAL_HOST_REGEX.test(host) || host.endsWith('.local')) {
+  if (!host || PRIVATE_OR_LOCAL_HOST_REGEX.test(host) || host.endsWith('.local')) {
     return false;
   }
   if (EXACT_ALLOWED_HOSTS.has(host)) return true;
-  if (host.endsWith('.onrender.com') && host.length > '.onrender.com'.length) return true;
-  if (host.endsWith('.farmdirect.in') && host.length > '.farmdirect.in'.length) return true;
+  if (RENDER_SUBDOMAIN_REGEX.test(host)) return true;
+  if (FARMDIRECT_SUBDOMAIN_REGEX.test(host)) return true;
 
   if (extraHostsRaw) {
     const extras = new Set(
@@ -43,7 +46,7 @@ export function validateProductionBackendUrl(rawUrl, extraHostsRaw = '') {
   const cleaned = typeof rawUrl === 'string' ? rawUrl.trim().replace(/\/+$/, '') : '';
   if (!cleaned) {
     throw new Error(
-      '[Security Error] VITE_DJANGO_API_URL must be configured in production (e.g. https://farmdirect-backend.onrender.com).'
+      '[Security Error] VITE_DJANGO_API_URL must be configured in production (e.g. https://farmdirect-backend-v8hb.onrender.com).'
     );
   }
 
