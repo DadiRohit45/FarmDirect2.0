@@ -4,51 +4,74 @@ Using Django 5.2 (Latest LTS) with Supabase (PostgreSQL) Database Integration.
 """
 
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables from .env
+# Load environment variables from .env (development convenience; Render uses Dashboard env vars)
 load_dotenv(BASE_DIR / '.env')
 
 # Default DEBUG to False unless explicitly set to True
 DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() in ('true', '1', 'yes')
 
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
-if not SECRET_KEY:
+
+def _validate_and_load_production_secrets():
+    """
+    Validates mandatory production environment variables cleanly with clear guidance.
+    In DEBUG=True local development mode, generates ephemeral in-memory secrets so no
+    secrets are ever hardcoded in source control.
+    """
+    secret_key = (os.getenv('DJANGO_SECRET_KEY') or '').strip()
+    otp_secret = (os.getenv('OTP_HMAC_SECRET') or '').strip()
+    allowed_hosts_raw = (os.getenv('DJANGO_ALLOWED_HOSTS') or '').strip()
+
     if DEBUG:
-        SECRET_KEY = 'django-insecure-dev-only-local-secret-key-change-in-prod-minimum-50-chars'
-    else:
-        raise ValueError("CRITICAL: DJANGO_SECRET_KEY environment variable must be set in production!")
+        if not secret_key:
+            secret_key = secrets.token_urlsafe(50)
+        if not otp_secret:
+            otp_secret = secrets.token_hex(32)
+        if not allowed_hosts_raw:
+            allowed_hosts_raw = 'localhost,127.0.0.1,.onrender.com'
+        return secret_key, otp_secret.encode('utf-8'), allowed_hosts_raw
 
-raw_otp_secret = os.getenv('OTP_HMAC_SECRET')
-if not raw_otp_secret:
-    if DEBUG:
-        raw_otp_secret = 'dev-only-otp-hmac-sha256-key-local-environment-32bytes'
-    else:
-        raise ValueError("CRITICAL: OTP_HMAC_SECRET environment variable must be set in production!")
+    missing = []
+    if not secret_key:
+        missing.append('DJANGO_SECRET_KEY')
+    if not otp_secret:
+        missing.append('OTP_HMAC_SECRET')
+    if not allowed_hosts_raw:
+        missing.append('DJANGO_ALLOWED_HOSTS')
 
-OTP_HMAC_SECRET = raw_otp_secret.encode('utf-8')
+    if missing:
+        raise ValueError(
+            f"CRITICAL: Missing required production environment variable(s): {', '.join(missing)}. "
+            "Configure them in your Render Web Service -> Environment Variables. "
+            "Generate OTP_HMAC_SECRET with: python -c \"import secrets; print(secrets.token_hex(32))\""
+        )
 
-# Strict Host and CORS Configuration
-raw_allowed_hosts = os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,.onrender.com' if DEBUG else '')
-if not raw_allowed_hosts and not DEBUG:
-    raise ValueError("CRITICAL: DJANGO_ALLOWED_HOSTS must be explicitly defined in production.")
-ALLOWED_HOSTS = [h.strip() for h in raw_allowed_hosts.split(',') if h.strip()]
+    return secret_key, otp_secret.encode('utf-8'), allowed_hosts_raw
 
+
+SECRET_KEY, OTP_HMAC_SECRET, _raw_allowed_hosts = _validate_and_load_production_secrets()
+ALLOWED_HOSTS = [h.strip() for h in _raw_allowed_hosts.split(',') if h.strip()]
+
+# Explicit CORS & CSRF Configuration (normalize trailing slashes, never allow '*' in production)
+_raw_cors = os.getenv('DJANGO_CORS_ALLOWED_ORIGINS') or os.getenv('CORS_ALLOWED_ORIGINS') or (
+    'http://localhost:5173,http://127.0.0.1:5173' if DEBUG else ''
+)
 CORS_ALLOWED_ORIGINS = [
-    origin.strip() for origin in os.getenv(
-        'DJANGO_CORS_ALLOWED_ORIGINS',
-        'http://localhost:5173,http://127.0.0.1:5173'
-    ).split(',') if origin.strip()
+    origin.strip().rstrip('/') for origin in _raw_cors.split(',') if origin.strip()
 ]
+if not DEBUG and '*' in CORS_ALLOWED_ORIGINS:
+    raise ValueError("CRITICAL: Wildcard '*' is forbidden in DJANGO_CORS_ALLOWED_ORIGINS in production.")
 
+_raw_csrf = os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS') or os.getenv('CSRF_TRUSTED_ORIGINS') or (
+    'http://localhost:5173,http://127.0.0.1:5173' if DEBUG else ''
+)
 CSRF_TRUSTED_ORIGINS = [
-    origin.strip() for origin in os.getenv(
-        'DJANGO_CSRF_TRUSTED_ORIGINS',
-        'http://localhost:5173,http://127.0.0.1:5173'
-    ).split(',') if origin.strip()
+    origin.strip().rstrip('/') for origin in _raw_csrf.split(',') if origin.strip()
 ]
 
 # Application definition

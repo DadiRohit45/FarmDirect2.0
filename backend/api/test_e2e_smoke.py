@@ -10,6 +10,7 @@ Executes the full application workflow using Django's test client & service laye
 7. Buyer B attempts to read or verify Buyer A's order (BOLA/IDOR attempt rejected).
 """
 
+import secrets
 import time
 import uuid
 import jwt
@@ -20,12 +21,15 @@ from django.core.cache import cache
 from api.auth_middleware import EXPECTED_JWT_ISSUER, EXPECTED_JWT_AUDIENCE
 from api.otp_service import OTPService
 
+_SMOKE_JWT_KEY = secrets.token_hex(32)
+_SMOKE_OTP_KEY = secrets.token_hex(32)
+
 
 class EndToEndFunctionalSmokeTests(TestCase):
     def setUp(self):
         cache.clear()
         self.client = Client()
-        self.secret = "test-hmac-sha256-secret-minimum-50-characters-long-key"
+        self.secret = _SMOKE_JWT_KEY
 
         self.buyer_a_id = str(uuid.uuid4())
         self.buyer_b_id = str(uuid.uuid4())
@@ -45,8 +49,8 @@ class EndToEndFunctionalSmokeTests(TestCase):
         }, self.secret, algorithm="HS256")
 
     @patch.dict("os.environ", {
-        "SUPABASE_JWT_SECRET": "test-hmac-sha256-secret-minimum-50-characters-long-key",
-        "OTP_HMAC_SECRET": "test-otp-hmac-secret-minimum-32-characters-key"
+        "SUPABASE_JWT_SECRET": _SMOKE_JWT_KEY,
+        "OTP_HMAC_SECRET": _SMOKE_OTP_KEY
     })
     @patch("api.supabase_client.SupabaseService.get_profile_by_id")
     @patch("api.supabase_client.SupabaseService.create_product")

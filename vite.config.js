@@ -55,11 +55,30 @@ const upstreamAgent = new https.Agent({
   }
 })
 
-const ALLOWED_PRODUCTION_HOSTS = new Set([
+const EXACT_ALLOWED_HOSTS = new Set([
   'farmdirect-backend.onrender.com',
   'farmdirect-api.onrender.com',
-  'api.farmdirect.in'
+  'api.farmdirect.in',
+  'farmdirect.in'
 ])
+
+const PRIVATE_OR_LOCAL_HOST_REGEX = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|::1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+)$/i
+
+function isAllowedProductionHost(hostname, extraHostsRaw = '') {
+  if (!hostname) return false
+  const host = hostname.toLowerCase().trim()
+  if (PRIVATE_OR_LOCAL_HOST_REGEX.test(host) || host.endsWith('.local')) {
+    return false
+  }
+  if (EXACT_ALLOWED_HOSTS.has(host)) return true
+  if (host.endsWith('.onrender.com') && host.length > '.onrender.com'.length) return true
+  if (host.endsWith('.farmdirect.in') && host.length > '.farmdirect.in'.length) return true
+  if (extraHostsRaw) {
+    const extras = new Set(extraHostsRaw.split(',').map(h => h.trim().toLowerCase()).filter(Boolean))
+    if (extras.has(host)) return true
+  }
+  return false
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -77,16 +96,25 @@ export default defineConfig(({ mode }) => {
       }
     }
 
-    // 2. Validate VITE_DJANGO_API_URL against production security allowlist
-    const apiUrl = env.VITE_DJANGO_API_URL
-    if (apiUrl) {
+    // 2. Validate VITE_DJANGO_API_URL against production security policy
+    const rawApiUrl = (env.VITE_DJANGO_API_URL || process.env.VITE_DJANGO_API_URL || '').trim()
+    const extraHosts = (env.VITE_ALLOWED_API_HOSTS || process.env.VITE_ALLOWED_API_HOSTS || '').trim()
+
+    if (!rawApiUrl && process.env.VERCEL) {
+      throw new Error('[Security Build Failure] Missing VITE_DJANGO_API_URL on Vercel. Configure it in Project Settings -> Environment Variables (e.g. https://farmdirect-backend.onrender.com).')
+    }
+
+    if (rawApiUrl) {
       try {
-        const parsed = new URL(apiUrl)
+        const parsed = new URL(rawApiUrl)
         if (parsed.protocol !== 'https:') {
-          throw new Error(`[Security Build Failure] Production API URL must use HTTPS. Received: ${apiUrl}`)
+          throw new Error(`Production API URL must use HTTPS. Received: ${rawApiUrl}`)
         }
-        if (!ALLOWED_PRODUCTION_HOSTS.has(parsed.hostname)) {
-          throw new Error(`[Security Build Failure] Production API host '${parsed.hostname}' is not in the trusted allowlist (${Array.from(ALLOWED_PRODUCTION_HOSTS).join(', ')}).`)
+        if (parsed.username || parsed.password) {
+          throw new Error('Production API URL must not embed credentials.')
+        }
+        if (!isAllowedProductionHost(parsed.hostname, extraHosts)) {
+          throw new Error(`Production API host '${parsed.hostname}' is not allowed. Expected HTTPS *.onrender.com or *.farmdirect.in.`)
         }
       } catch (err) {
         throw new Error(`[Security Build Failure] Invalid VITE_DJANGO_API_URL: ${err.message}`)

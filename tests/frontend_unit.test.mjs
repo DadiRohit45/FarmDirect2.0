@@ -1,11 +1,15 @@
 /**
  * FarmDirect 2.0 - Native Frontend Test Runner (Node.js test runner)
- * Tests order placement, OTP verification helpers, error boundary, and security allowlist.
+ * Tests order placement, OTP verification helpers, production URL allowlist, and client security.
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getBackendUrl, DJANGO_API_BASE_URL } from '../src/lib/apiConfig.js';
+import {
+  getBackendUrl,
+  validateProductionBackendUrl,
+  isAllowedProductionHost,
+} from '../src/lib/apiConfig.js';
 
 test('Security Allowlist: getBackendUrl formats paths correctly', () => {
   const healthUrl = getBackendUrl('/api/health/');
@@ -13,6 +17,38 @@ test('Security Allowlist: getBackendUrl formats paths correctly', () => {
 
   const orderUrl = getBackendUrl('api/orders/');
   assert.ok(orderUrl.endsWith('/api/orders/'), 'URL without leading slash should be normalized');
+});
+
+test('Production URL Validation: Accepts valid HTTPS Render and farmdirect.in origins', () => {
+  assert.strictEqual(
+    validateProductionBackendUrl('https://farmdirect-backend.onrender.com/'),
+    'https://farmdirect-backend.onrender.com'
+  );
+  assert.strictEqual(
+    validateProductionBackendUrl('  https://farmdirect2-0-prod.onrender.com  '),
+    'https://farmdirect2-0-prod.onrender.com'
+  );
+  assert.strictEqual(
+    validateProductionBackendUrl('https://api.farmdirect.in'),
+    'https://api.farmdirect.in'
+  );
+  assert.strictEqual(
+    validateProductionBackendUrl('https://custom-api.example.com', 'custom-api.example.com'),
+    'https://custom-api.example.com'
+  );
+});
+
+test('Production URL Validation: Rejects localhost, plain HTTP, embedded credentials, and private IPs', () => {
+  assert.throws(() => validateProductionBackendUrl(''), /must be configured/);
+  assert.throws(() => validateProductionBackendUrl('http://farmdirect-backend.onrender.com'), /must use HTTPS/);
+  assert.throws(() => validateProductionBackendUrl('https://localhost:8000'), /is not allowed/);
+  assert.throws(() => validateProductionBackendUrl('https://127.0.0.1:8000'), /is not allowed/);
+  assert.throws(() => validateProductionBackendUrl('https://192.168.1.10'), /is not allowed/);
+  assert.throws(() => validateProductionBackendUrl('https://user:pass@farmdirect-backend.onrender.com'), /credentials/);
+  assert.throws(() => validateProductionBackendUrl('https://evil-attacker.com'), /is not allowed/);
+  assert.strictEqual(isAllowedProductionHost('localhost'), false);
+  assert.strictEqual(isAllowedProductionHost('onrender.com'), false);
+  assert.strictEqual(isAllowedProductionHost('farmdirect-backend.onrender.com'), true);
 });
 
 test('OTP Validation Form Logic: 6-digit regex validation', () => {

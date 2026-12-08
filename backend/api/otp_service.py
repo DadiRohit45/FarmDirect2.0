@@ -10,22 +10,41 @@ import secrets
 import os
 import logging
 from datetime import datetime, timezone, timedelta
-from typing import Tuple, Dict, Any
+from typing import Tuple
 
 logger = logging.getLogger(__name__)
 
-# Enforce dedicated OTP_HMAC_SECRET with NO fallback to SUPABASE_JWT_SECRET or weak keys
-raw_otp_secret = os.getenv("OTP_HMAC_SECRET")
-if not raw_otp_secret:
-    # Check if in explicit test/dev environment
-    if os.getenv("DJANGO_DEBUG", "False").lower() in ("true", "1", "yes"):
-        raw_otp_secret = "dev-only-otp-hmac-sha256-key-local-environment-32bytes"
-    else:
-        raise ValueError("CRITICAL: OTP_HMAC_SECRET environment variable is required and must not be empty.")
-
-OTP_HMAC_SECRET = raw_otp_secret.encode("utf-8")
 OTP_EXPIRY_MINUTES = 15
 OTP_LENGTH = 6
+_EPHEMERAL_DEV_OTP_SECRET = secrets.token_bytes(32)
+
+
+def get_otp_hmac_secret() -> bytes:
+    """
+    Resolves the keyed HMAC secret strictly from OTP_HMAC_SECRET env or Django settings.
+    Never falls back to SUPABASE_JWT_SECRET or hardcoded secrets in production.
+    """
+    env_secret = (os.getenv("OTP_HMAC_SECRET") or "").strip()
+    if env_secret:
+        return env_secret.encode("utf-8")
+
+    try:
+        from django.conf import settings
+        if settings.configured:
+            cfg_secret = getattr(settings, "OTP_HMAC_SECRET", None)
+            if isinstance(cfg_secret, bytes) and cfg_secret:
+                return cfg_secret
+            if isinstance(cfg_secret, str) and cfg_secret.strip():
+                return cfg_secret.strip().encode("utf-8")
+            if getattr(settings, "DEBUG", False):
+                return _EPHEMERAL_DEV_OTP_SECRET
+    except Exception:
+        pass
+
+    if os.getenv("DJANGO_DEBUG", "False").lower() in ("true", "1", "yes"):
+        return _EPHEMERAL_DEV_OTP_SECRET
+
+    raise ValueError("CRITICAL: OTP_HMAC_SECRET environment variable must be set in production!")
 
 
 class OTPService:
@@ -44,7 +63,7 @@ class OTPService:
         Keyed with OTP_HMAC_SECRET to prevent precomputation and rainbow attacks.
         """
         message = f"{order_id}:{str(plain_otp).strip()}".encode("utf-8")
-        return hmac.new(OTP_HMAC_SECRET, message, hashlib.sha256).hexdigest()
+        return hmac.new(get_otp_hmac_secret(), message, hashlib.sha256).hexdigest()
 
     @classmethod
     def verify_plain_otp_digest(cls, order_id: str, plain_otp: str, expected_hash: str) -> bool:

@@ -62,7 +62,8 @@ class JWTCryptographicSecurityTests(TestCase):
 
     def test_tampered_signature_rejected(self):
         with patch.dict("os.environ", {"SUPABASE_JWT_SECRET": self.secret}):
-            token = self._create_token(secret="attacker-wrong-secret-key-1234567890")
+            forged_signing_key = secrets.token_hex(32)
+            token = self._create_token(secret=forged_signing_key)
             with self.assertRaises(jwt.InvalidSignatureError):
                 verify_supabase_jwt(token)
 

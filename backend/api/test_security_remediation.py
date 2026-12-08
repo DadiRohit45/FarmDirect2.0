@@ -8,6 +8,7 @@ Executes evidence tests against:
 5. Rate Limiting enforcement.
 """
 
+import secrets
 import time
 import uuid
 import threading
@@ -28,12 +29,14 @@ from api.otp_service import OTPService
 from api.supabase_client import SupabaseService, ProfileNotFoundError, DatabaseUnavailableError
 from api import views
 
+_REMEDIATION_JWT_KEY = secrets.token_hex(32)
+
 
 class AuthorizationAndIsolationSecurityTests(TestCase):
     def setUp(self):
         cache.clear()
         self.factory = RequestFactory()
-        self.secret = "test-hmac-sha256-secret-minimum-50-characters-long-key"
+        self.secret = _REMEDIATION_JWT_KEY
         self.buyer_a_id = str(uuid.uuid4())
         self.buyer_b_id = str(uuid.uuid4())
         self.farmer_id = str(uuid.uuid4())
@@ -51,13 +54,13 @@ class AuthorizationAndIsolationSecurityTests(TestCase):
             "iat": now,
         }, self.secret, algorithm="HS256")
 
-    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": "test-hmac-sha256-secret-minimum-50-characters-long-key"})
+    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": _REMEDIATION_JWT_KEY})
     def test_unauthenticated_request_returns_401(self):
         req = self.factory.get("/api/orders/")
         resp = views.orders_view(req)
         self.assertEqual(resp.status_code, 401)
 
-    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": "test-hmac-sha256-secret-minimum-50-characters-long-key"})
+    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": _REMEDIATION_JWT_KEY})
     @patch("api.supabase_client.SupabaseService.get_profile_by_id")
     def test_user_with_no_profile_returns_403(self, mock_profile):
         mock_profile.side_effect = ProfileNotFoundError("No profile")
@@ -67,7 +70,7 @@ class AuthorizationAndIsolationSecurityTests(TestCase):
         self.assertEqual(resp.status_code, 403)
         self.assertIn("ProfileNotFound", resp.content.decode())
 
-    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": "test-hmac-sha256-secret-minimum-50-characters-long-key"})
+    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": _REMEDIATION_JWT_KEY})
     @patch("api.supabase_client.SupabaseService.get_profile_by_id")
     def test_database_outage_returns_503(self, mock_profile):
         mock_profile.side_effect = DatabaseUnavailableError("Connection failed")
@@ -77,7 +80,7 @@ class AuthorizationAndIsolationSecurityTests(TestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertIn("DatabaseUnavailable", resp.content.decode())
 
-    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": "test-hmac-sha256-secret-minimum-50-characters-long-key"})
+    @patch.dict("os.environ", {"SUPABASE_JWT_SECRET": _REMEDIATION_JWT_KEY})
     @patch("api.supabase_client.SupabaseService.get_profile_by_id")
     @patch("api.supabase_client.SupabaseService.get_orders_scoped")
     def test_buyer_a_cannot_see_buyer_b_orders_even_with_query_params(self, mock_orders_scoped, mock_profile):

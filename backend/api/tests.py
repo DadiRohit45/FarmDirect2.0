@@ -624,7 +624,8 @@ class SupabaseAuthAndRbacSecurityTests(BaseAuthMockedTestCase):
 
     def test_invalid_signature_token_rejected_with_401(self):
         """Token forged with wrong secret is rejected with 401."""
-        forged_token = generate_test_jwt(secret="completely-wrong-forged-secret-key-with-64-bytes-length-check")
+        forged_secret = secrets.token_hex(32)
+        forged_token = generate_test_jwt(secret=forged_secret)
         res = self.client.post(
             '/api/orders/',
             data=json.dumps({'cropName': 'Tomato'}),
@@ -1665,7 +1666,7 @@ class SecurePickupOtpTests(BaseAuthMockedTestCase):
         self.assertNotEqual(attacker_sha256, target_digest, "Keyed HMAC cannot be cracked with pure SHA-256")
 
         # Attacker tries HMAC with wrong server key
-        wrong_server_key = b"wrong-attacker-guessed-server-key-12345"
+        wrong_server_key = secrets.token_bytes(32)
         attacker_hmac = hmac.new(wrong_server_key, f"ord-leak-test:{raw_code}".encode('utf-8'), hashlib.sha256).hexdigest()
         self.assertNotEqual(attacker_hmac, target_digest, "Keyed HMAC cannot be cracked with incorrect key")
 

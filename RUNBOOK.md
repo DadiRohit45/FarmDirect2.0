@@ -12,7 +12,7 @@
 | `SUPABASE_SERVICE_ROLE_KEY`| Render (Backend) | Privileged service key for executing atomic settlement RPCs and directory queries. |
 | `SUPABASE_KEY` | Render & Vercel | Public anon key for unprivileged read-only catalog access. |
 | `SUPABASE_URL` | Render & Vercel | Supabase Cloud project URL (`https://<project-ref>.supabase.co`). |
-| `VITE_DJANGO_API_URL` | Vercel (Frontend) | URL of deployed backend (`https://farmdirect-api.onrender.com`). Must use HTTPS. |
+| `VITE_DJANGO_API_URL` | Vercel (Frontend) | URL of deployed backend (`https://farmdirect-backend.onrender.com`). Must use HTTPS. |
 
 ---
 

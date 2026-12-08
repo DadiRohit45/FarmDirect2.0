@@ -23,14 +23,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Run Django Tests (JWT, Remediations, E2E Smoke)
-        env:
-          DJANGO_SECRET_KEY: 'ci-secret-key-for-automated-github-actions-testing-only-50-chars'
-          OTP_HMAC_SECRET: 'ci-otp-hmac-secret-for-testing-purposes-32-chars'
-          DJANGO_DEBUG: 'True'
-          SUPABASE_JWT_SECRET: 'ci-jwt-secret-for-cryptographic-testing-purposes-64-bytes-long'
+      - name: Generate Ephemeral CI Test Secrets & Run Django Tests
         run: |
-          python backend/manage.py test api.test_jwt_security api.test_security_remediation api.test_e2e_smoke
+          export DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"
+          export OTP_HMAC_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export SUPABASE_JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export DJANGO_DEBUG="True"
+          python backend/manage.py test api
 
   frontend-build-and-scan:
     runs-on: ubuntu-latest
@@ -54,7 +53,7 @@ jobs:
 
       - name: Build Frontend & Run Secret Scanner
         env:
-          VITE_DJANGO_API_URL: 'https://farmdirect-api.onrender.com'
+          VITE_DJANGO_API_URL: 'https://farmdirect-backend.onrender.com'
         run: |
           npm run build
           python scripts/scan_production_bundle.py
