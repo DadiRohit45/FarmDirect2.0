@@ -23,7 +23,7 @@ import {
   AlertTriangle,
   Download
 } from 'lucide-react';
-import { supabase, dbFetchFarmers, dbFetchZones, dbFetchOrders, dbCreateOrder } from '../lib/supabaseClient';
+import { supabase, dbFetchFarmers, dbFetchZones, dbFetchOrders, dbCreateOrder, dbFetchProducts, dbDeleteProduct, dbUpdateOrderStatus } from '../lib/supabaseClient';
 
 export default function SupabaseDataModal({ isOpen, onClose }) {
   const [activeTab, setActiveTab] = useState('profiles');
@@ -32,7 +32,8 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
   const [farmers, setFarmers] = useState([]);
   const [zones, setZones] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [tempPasswords, setTempPasswords] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [schemaMigrations, setSchemaMigrations] = useState([]);
   const [newOrderForm, setNewOrderForm] = useState(false);
   const [orderCrop, setOrderCrop] = useState('Hybrid Tomato (S-12)');
   const [orderQty, setOrderQty] = useState(250);
@@ -48,26 +49,7 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
     palakCeiling: 26,
     status: 'Synced with Rythu Bazar Vizag'
   });
-  const [arbitrationCases, setArbitrationCases] = useState([
-    {
-      id: 'ARB-FD-401',
-      crop: 'Hybrid Vine Tomato (S-12)',
-      farmer: 'Ramesh Varma (Kasimkota)',
-      buyer: 'MVP Kirana Hub #1',
-      dispute: 'Gross weight mismatch 25.8kg (farmgate) vs 25.0kg (hub scale) — 0.8kg variance',
-      escrowLocked: '₹700.00',
-      status: 'Pending Resolution'
-    },
-    {
-      id: 'ARB-FD-402',
-      crop: 'Fresh Palak Bunches',
-      farmer: 'Lakshmi Kameswari',
-      buyer: 'Novotel Kitchen Mess',
-      dispute: '6 bunches flagged for transit wilt during heat wave',
-      escrowLocked: '₹132.00',
-      status: 'Pending Resolution'
-    }
-  ]);
+  const [arbitrationCases, setArbitrationCases] = useState([]);
 
   const loadAllData = async () => {
     setLoading(true);
@@ -89,9 +71,15 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
       const { data: ords } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
       if (ords) setOrders(ords);
 
-      // 5. Fetch Temp Passwords
-      const { data: tps } = await supabase.from('temp_passwords').select('*').order('created_at', { ascending: false }).limit(20);
-      if (tps) setTempPasswords(tps);
+      // 5. Fetch Products
+      const prods = await dbFetchProducts();
+      if (prods) setProducts(prods);
+
+      // 6. Fetch Schema Migrations Ledger
+      try {
+        const { data: migs } = await supabase.from('schema_migrations').select('*').order('applied_at', { ascending: false }).limit(20);
+        if (migs) setSchemaMigrations(migs);
+      } catch (_) {}
 
     } catch (e) {
       console.error('Error fetching Supabase data:', e);
@@ -183,9 +171,10 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
           {[
             { id: 'profiles', name: 'Users & Profiles', icon: Users, count: profiles.length },
             { id: 'farmers', name: 'Farmers Pool', icon: Sprout, count: farmers.length },
+            { id: 'products', name: 'Products Catalog', icon: ShoppingBag, count: products.length },
             { id: 'zones', name: 'Geo-Zones', icon: MapPin, count: zones.length },
             { id: 'orders', name: 'Crop Orders', icon: ShoppingBag, count: orders.length },
-            { id: 'tempPasswords', name: 'Temp Passwords', icon: KeyRound, count: tempPasswords.length },
+            { id: 'schemaMigrations', name: 'Schema Migrations Ledger', icon: ShieldCheck, count: schemaMigrations.length },
             { id: 'adminServices', name: 'Admin Services & Ops', icon: Wrench, count: 6 },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -304,6 +293,62 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
             </div>
           )}
 
+          {/* TAB 2.5: PRODUCTS */}
+          {activeTab === 'products' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">
+                  Records in <code className="text-emerald-600 dark:text-emerald-400">public.products</code>
+                </span>
+                <span className="text-[11px] text-slate-400">Fresh harvest marketplace inventory</span>
+              </div>
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 font-bold uppercase text-[10px]">
+                    <tr>
+                      <th className="p-3">ID / Name</th>
+                      <th className="p-3">Category</th>
+                      <th className="p-3">Price / Kg</th>
+                      <th className="p-3">Market Ref</th>
+                      <th className="p-3">In Stock</th>
+                      <th className="p-3">Farmer</th>
+                      <th className="p-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
+                    {products.map((prod) => (
+                      <tr key={prod.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                        <td className="p-3">
+                          <span className="font-sans font-bold text-slate-900 dark:text-white block">{prod.name}</span>
+                          <span className="text-[10px] text-slate-400 font-mono">{prod.id}</span>
+                        </td>
+                        <td className="p-3 font-sans text-slate-600 dark:text-slate-300">{prod.category}</td>
+                        <td className="p-3 font-bold text-emerald-600 dark:text-emerald-400">₹{prod.price_per_kg}/{prod.unit || 'kg'}</td>
+                        <td className="p-3 text-slate-400 line-through">₹{prod.market_price_per_kg || Math.round(prod.price_per_kg * 1.35)}</td>
+                        <td className="p-3 font-semibold text-slate-800 dark:text-slate-200">{prod.stock_kg} {prod.unit || 'kg'}</td>
+                        <td className="p-3 font-sans text-slate-500">{prod.farmer_name || 'Verified Farmer'}</td>
+                        <td className="p-3 text-right">
+                          <button
+                            onClick={async () => {
+                              const ok = await dbDeleteProduct(prod.id);
+                              if (ok) {
+                                setProducts(prev => prev.filter(p => p.id !== prod.id));
+                                setStatusMessage(`Removed product '${prod.name}' from catalog.`);
+                              }
+                            }}
+                            className="text-[10px] text-rose-500 hover:text-rose-700 font-bold underline cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* TAB 3: ZONES */}
           {activeTab === 'zones' && (
             <div className="space-y-3">
@@ -409,12 +454,13 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
                       <th className="p-3">Total Value</th>
                       <th className="p-3">Status</th>
                       <th className="p-3">Created</th>
+                      <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
                     {orders.length === 0 ? (
                       <tr>
-                        <td colSpan="6" className="p-6 text-center text-slate-400 font-sans">
+                        <td colSpan="7" className="p-6 text-center text-slate-400 font-sans">
                           No orders created yet. Click "Create Test Order in Supabase" above!
                         </td>
                       </tr>
@@ -431,6 +477,44 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
                             </span>
                           </td>
                           <td className="p-3 text-slate-400">{new Date(o.created_at).toLocaleTimeString()}</td>
+                          <td className="p-3 text-right">
+                            {o.status === 'pending' || o.status === 'pending_pickup' ? (
+                              <button
+                                onClick={async () => {
+                                  await dbUpdateOrderStatus(o.id, 'confirmed');
+                                  setOrders(prev => prev.map(item => item.id === o.id ? { ...item, status: 'confirmed' } : item));
+                                  setStatusMessage(`Order #${o.id.slice(0, 6)} confirmed.`);
+                                }}
+                                className="px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold cursor-pointer transition-colors"
+                              >
+                                Confirm
+                              </button>
+                            ) : o.status === 'confirmed' ? (
+                              <button
+                                onClick={async () => {
+                                  await dbUpdateOrderStatus(o.id, 'dispatched');
+                                  setOrders(prev => prev.map(item => item.id === o.id ? { ...item, status: 'dispatched' } : item));
+                                  setStatusMessage(`Order #${o.id.slice(0, 6)} dispatched.`);
+                                }}
+                                className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold cursor-pointer transition-colors"
+                              >
+                                Dispatch
+                              </button>
+                            ) : o.status === 'dispatched' ? (
+                              <button
+                                onClick={async () => {
+                                  await dbUpdateOrderStatus(o.id, 'delivered');
+                                  setOrders(prev => prev.map(item => item.id === o.id ? { ...item, status: 'delivered' } : item));
+                                  setStatusMessage(`Order #${o.id.slice(0, 6)} delivered.`);
+                                }}
+                                className="px-2 py-0.5 rounded bg-teal-100 hover:bg-teal-200 text-teal-800 text-[10px] font-bold cursor-pointer transition-colors"
+                              >
+                                Release
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 font-sans">Settled</span>
+                            )}
+                          </td>
                         </tr>
                       ))
                     )}
@@ -440,51 +524,47 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
             </div>
           )}
 
-          {/* TAB 5: TEMP PASSWORDS */}
-          {activeTab === 'tempPasswords' && (
+          {/* TAB 5: SCHEMA MIGRATIONS LEDGER */}
+          {activeTab === 'schemaMigrations' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">
-                  Records in <code className="text-emerald-600 dark:text-emerald-400">public.temp_passwords</code>
+                  Records in <code className="text-emerald-600 dark:text-emerald-400">public.schema_migrations</code>
                 </span>
-                <span className="text-[11px] text-slate-400">Persisted by Forgot Password recovery</span>
+                <span className="text-[11px] text-slate-400">Tamper-evident migration version ledger</span>
               </div>
               <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 font-bold uppercase text-[10px]">
                     <tr>
-                      <th className="p-3">Email</th>
-                      <th className="p-3">Temporary Password</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Created</th>
-                      <th className="p-3">Expires</th>
+                      <th className="p-3">Version</th>
+                      <th className="p-3">Migration Name</th>
+                      <th className="p-3">Checksum</th>
+                      <th className="p-3">Applied At</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
-                    {tempPasswords.length === 0 ? (
+                    {schemaMigrations.length === 0 ? (
                       <tr>
-                        <td colSpan="5" className="p-6 text-center text-slate-400 font-sans">
-                          No temporary password generated yet. Click "Forgot password?" on the login page to generate one!
+                        <td colSpan="4" className="p-6 text-center text-slate-400 font-sans">
+                          No migrations recorded in ledger. Awaiting execution of 01_schema_and_triggers.
                         </td>
                       </tr>
                     ) : (
-                      tempPasswords.map((tp) => (
-                        <tr key={tp.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                          <td className="p-3 text-slate-800 dark:text-slate-200">{tp.email}</td>
-                          <td className="p-3 font-bold text-indigo-600 dark:text-emerald-400 bg-indigo-50/50 dark:bg-emerald-950/40 rounded">
-                            {tp.temp_password}
+                      schemaMigrations.map((mig) => (
+                        <tr key={mig.version} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                          <td className="p-3 font-bold text-emerald-700 dark:text-emerald-400">
+                            {mig.version}
                           </td>
-                          <td className="p-3">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              tp.is_used 
-                                ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400' 
-                                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            }`}>
-                              {tp.is_used ? 'USED' : 'ACTIVE'}
-                            </span>
+                          <td className="p-3 font-sans text-slate-700 dark:text-slate-300">
+                            {mig.name}
                           </td>
-                          <td className="p-3 text-slate-400">{new Date(tp.created_at).toLocaleTimeString()}</td>
-                          <td className="p-3 text-slate-400">{new Date(tp.expires_at).toLocaleTimeString()}</td>
+                          <td className="p-3 text-slate-500 max-w-xs truncate font-mono text-[10px]">
+                            {mig.checksum || '—'}
+                          </td>
+                          <td className="p-3 text-slate-400">
+                            {mig.applied_at ? new Date(mig.applied_at).toLocaleString() : 'Just now'}
+                          </td>
                         </tr>
                       ))
                     )}
@@ -573,7 +653,12 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
                 </div>
 
                 <div className="space-y-3">
-                  {arbitrationCases.map(item => (
+                  {arbitrationCases.length === 0 ? (
+                    <div className="p-8 text-center rounded-2xl bg-white dark:bg-[#101C15] border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                      No active escrow arbitration disputes. All orders settled or proceeding nominally with zero dispute rate.
+                    </div>
+                  ) : (
+                    arbitrationCases.map(item => (
                     <div key={item.id} className="p-4 rounded-2xl bg-white dark:bg-[#101C15] border border-slate-200 dark:border-slate-800 space-y-2">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                         <div className="flex items-center gap-2">
@@ -629,7 +714,7 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
                         </p>
                       )}
                     </div>
-                  ))}
+                  )))}
                 </div>
               </div>
 
@@ -703,7 +788,7 @@ export default function SupabaseDataModal({ isOpen, onClose }) {
                           farmers_count: farmers.length,
                           zones_count: zones.length,
                           orders_count: orders.length,
-                          temp_passwords_count: tempPasswords.length
+                          schema_migrations_count: schemaMigrations.length
                         },
                         integrityHash: 'sha256-ap-fd-' + Date.now()
                       };

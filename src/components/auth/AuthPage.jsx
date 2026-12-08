@@ -10,7 +10,6 @@ import {
   ShieldCheck, 
   CheckCircle2, 
   ArrowRight, 
-  Sparkles, 
   Sprout, 
   Building2, 
   Store, 
@@ -24,7 +23,7 @@ import {
   LogIn
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { dbSignInUser, dbRegisterUser, dbSaveTemporaryPassword } from '../../lib/supabaseClient';
+import { dbSignInUser, dbRegisterUser, dbResetPasswordForEmail } from '../../lib/supabaseClient';
 
 export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLoginSuccess }) {
   const [mode, setMode] = useState(initialMode); // 'login' | 'register'
@@ -43,6 +42,9 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
   const [confirmPassword, setConfirmPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState('farmer');
   const [roleDetail, setRoleDetail] = useState('');
+  const [showDetailSuggestions, setShowDetailSuggestions] = useState(false);
+  const [farmerId, setFarmerId] = useState('');
+  const [shopLicenseId, setShopLicenseId] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
 
   // Forgot Password / Temporary Password States
@@ -70,84 +72,74 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  // Location / Address auto-suggestions per role (triggered after user starts typing)
+  const ROLE_SUGGESTIONS = {
+    farmer: [
+      'Kasimkota, Anakapalli Mandal',
+      'Anandapuram Mandal, Visakhapatnam',
+      'Pendurthi Peri-Urban Agro Zone',
+      'Sabbavaram Cluster, Visakhapatnam',
+      'Munagapaka Agro Belt',
+      'Chodavaram Farming Sector',
+      'Bheemunipatnam (Bheemili) Coastal Farms',
+      'Padmanabham Mandal, Vizag',
+      'Devarapalli Vegetable Zone'
+    ],
+    kirana: [
+      'Sri Lakshmi Stores, MVP Colony Sector 4',
+      'Balaji Provisions, Seethammadhara Ward 12',
+      'Annapurna Super Bazaar, Gajuwaka Main Road',
+      'Venkateswara General Store, NAD Junction',
+      'Sai Ram Traders, Dwaraka Nagar Ward 8',
+      'Sri Krishna Kirana, Madhurawada Sector 2',
+      'Ganesh Kirana & General Store, Akkayyapalem',
+      'Siva Sakthi Kirana, Pendurthi Main Road'
+    ],
+    consumer: [
+      'Seethammadhara NE Sector, Visakhapatnam',
+      'MVP Colony Sector 3, Visakhapatnam',
+      'Dwaraka Nagar 2nd Lane, Visakhapatnam',
+      'Madhurawada IT SEZ Residential Colony',
+      'Gajuwaka Industrial Corridor, Visakhapatnam',
+      'Rushikonda Tech Park / IT SEZ',
+      'Andhra University South Campus Mess',
+      'Novotel Varun Beach Central Kitchen',
+      'Care Hospital Canteen, Ram Nagar',
+      'Siripuram Towers, Visakhapatnam',
+      'Yendada Beach Road Apartments'
+    ]
+  };
+
   // Stakeholder roles for registration (Admin is strictly credentials-only and cannot be registered)
   const roles = [
     {
       id: 'farmer',
       name: 'Farmer',
-      badge: 'Smallholder Supplier',
       icon: Sprout,
       color: 'emerald',
-      placeholder: 'Village & Mandal (e.g. Anandapuram, Vizag)',
-      defaultDetail: 'Anandapuram Mandal, Visakhapatnam'
+      placeholder: 'Village & Mandal (e.g. Kasimkota, Anakapalli)'
     },
     {
       id: 'kirana',
-      name: 'Kirana Owner',
-      badge: 'Micro-Depot Partner',
+      name: 'Kirana Shop',
       icon: Store,
       color: 'amber',
-      placeholder: 'Store Name & Ward (e.g. Sri Lakshmi Kirana, MVP Colony)',
-      defaultDetail: 'Sri Lakshmi Stores, MVP Colony Sector 4'
+      placeholder: 'Store Name & Ward (e.g. Sri Lakshmi Stores, MVP Colony)'
     },
     {
       id: 'consumer',
       name: 'Customer',
-      badge: 'Retail & Bulk Orders',
       icon: Home,
       color: 'cyan',
-      placeholder: 'Delivery Colony or Enterprise (e.g. Seethammadhara / Canteen)',
-      defaultDetail: 'Seethammadhara NE Sector'
+      placeholder: 'Delivery Colony or Enterprise (e.g. Seethammadhara NE Sector)'
     }
   ];
 
-  // Quick-fill presets for easy testing (Admin option removed)
-  const demoUsers = [
-    {
-      role: 'farmer',
-      name: 'Ramesh Naidu (Farmer)',
-      identifier: 'ramesh.farmer@farmdirect.in',
-      password: 'password123',
-      detail: 'Anandapuram Mandal, Visakhapatnam'
-    },
-    {
-      role: 'consumer',
-      name: 'Pooja Sharma (Bulk Customer)',
-      identifier: 'pooja.bulk@farmdirect.in',
-      password: 'password123',
-      detail: 'Novotel Varun Beach / Bulk Canteen'
-    },
-    {
-      role: 'kirana',
-      name: 'Suresh Babu (Kirana Depot)',
-      identifier: 'suresh.kirana@vizaghub.in',
-      password: 'password123',
-      detail: 'Sri Lakshmi Kirana, MVP Colony'
-    },
-    {
-      role: 'consumer',
-      name: 'Ananya Rao (Household)',
-      identifier: 'ananya.vizag@gmail.com',
-      password: 'password123',
-      detail: 'Seethammadhara, Visakhapatnam'
-    }
-  ];
-
-  const handleQuickFill = (user) => {
-    if (mode === 'login') {
-      setIdentifier(user.identifier);
-      setPassword(user.password);
-    } else {
-      setFullName(user.name);
-      setEmail(user.identifier);
-      setPhone('+91 98480 12345');
-      setPassword(user.password);
-      setConfirmPassword(user.password);
-      setSelectedRole(user.role);
-      setRoleDetail(user.detail);
-    }
-    setErrorMessage('');
-  };
+  const activeSuggestions = roleDetail.trim().length > 0
+    ? (ROLE_SUGGESTIONS[selectedRole] || []).filter(item =>
+        item.toLowerCase().includes(roleDetail.toLowerCase().trim())
+      )
+    : [];
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -163,43 +155,6 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
         return;
       }
 
-      const cleanInput = identifier.trim().toLowerCase();
-      // Admin Panel Access: Strictly restricted to Admin.farmdirect.in with password 123456789
-      if (cleanInput === 'admin.farmdirect.in' || cleanInput === 'admin@farmdirect.in') {
-        if (password === '123456789') {
-          setIsLoading(true);
-          const adminUser = {
-            id: 'admin-master-root',
-            name: 'System Admin',
-            email: 'Admin.farmdirect.in',
-            role: 'admin',
-            detail: 'Central Platform Operations & Supabase Database Controller',
-            token: 'jwt-auth-admin-' + Date.now(),
-            loginTime: new Date().toLocaleTimeString()
-          };
-          localStorage.setItem('farmdirect_user', JSON.stringify(adminUser));
-          setIsLoading(false);
-
-          try {
-            confetti({
-              particleCount: 100,
-              spread: 80,
-              origin: { y: 0.5 }
-            });
-          } catch (_) {}
-
-          setSuccessToast('Admin access verified! Accessing Admin Panel...');
-          setTimeout(() => {
-            if (onLoginSuccess) onLoginSuccess(adminUser);
-            onClose();
-          }, 1000);
-          return;
-        } else {
-          setErrorMessage('Invalid admin password. Access denied.');
-          return;
-        }
-      }
-
       setIsLoading(true);
 
       // Perform real Supabase database authentication
@@ -207,9 +162,22 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
       setIsLoading(false);
 
       if (result && result.user) {
+        let extractedFarmerId = result.user.farmerId || '';
+        let extractedShopLic = result.user.shopLicenseId || '';
+        if (!extractedFarmerId && result.user.detail) {
+          const m = result.user.detail.match(/Farmer ID:\s*([^\s|]+)/i);
+          if (m) extractedFarmerId = m[1];
+        }
+        if (!extractedShopLic && result.user.detail) {
+          const m = result.user.detail.match(/Shop Lic(?:ence)?:\s*([^\s|]+)/i);
+          if (m) extractedShopLic = m[1];
+        }
+
         const loggedUser = {
           ...result.user,
-          token: 'jwt-auth-token-' + Date.now(),
+          farmerId: extractedFarmerId,
+          shopLicenseId: extractedShopLic,
+          token: result.user.token || result.token || null,
           loginTime: new Date().toLocaleTimeString()
         };
 
@@ -226,16 +194,18 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
         } catch (_) {}
 
         if (loggedUser.isTempPasswordLogin) {
-          setSuccessToast(`Welcome back! Signed in with Temporary Password.`);
+          setSuccessToast('Welcome back! Signed in with Temporary Password.');
+        } else if (loggedUser.role === 'admin') {
+          setSuccessToast('Admin access verified! Accessing Operations Panel...');
         } else {
           setSuccessToast(`Welcome back, ${loggedUser.name}!`);
         }
         setTimeout(() => {
           if (onLoginSuccess) onLoginSuccess(loggedUser);
           onClose();
-        }, 1200);
+        }, 1000);
       } else {
-        setErrorMessage('Unable to sign in. Please verify your credentials or use forgot password.');
+        setErrorMessage(result?.error || 'Unable to sign in. Please verify your credentials or use forgot password.');
       }
 
     } else {
@@ -257,28 +227,61 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
         return;
       }
 
+      if (selectedRole === 'farmer' && !farmerId.trim()) {
+        setErrorMessage('Farmer ID / e-Crop Passbook Number is required for farmer registration.');
+        return;
+      }
+
+      if (selectedRole === 'kirana' && !shopLicenseId.trim()) {
+        setErrorMessage('Shop Licence ID / Trade License Number is required for Kirana Depot registration.');
+        return;
+      }
+
       setIsLoading(true);
 
       const targetEmail = email.trim() || `${phone.replace(/\s+/g, '')}@farmdirect.in`;
+      const baseDetail = roleDetail.trim() || (selectedRole === 'farmer' ? 'Kasimkota, Anakapalli' : selectedRole === 'kirana' ? 'Visakhapatnam Ward' : 'Visakhapatnam Urban');
+      const combinedDetail = selectedRole === 'farmer'
+        ? `${baseDetail} | Farmer ID: ${farmerId.trim()}`
+        : selectedRole === 'kirana'
+        ? `${baseDetail} | Shop Lic: ${shopLicenseId.trim()}`
+        : baseDetail;
+
       // Perform real Supabase registration in 'profiles' table
       const registeredProfile = await dbRegisterUser({
         email: targetEmail,
         fullName: fullName.trim(),
         role: selectedRole,
         phone: phone.trim(),
-        detail: roleDetail || 'Visakhapatnam Corridor',
+        detail: combinedDetail,
+        farmerId: selectedRole === 'farmer' ? farmerId.trim() : null,
+        shopLicenseId: selectedRole === 'kirana' ? shopLicenseId.trim() : null,
         password: password
       });
 
       setIsLoading(false);
 
+      if (!registeredProfile || registeredProfile.error) {
+        const err = registeredProfile?.error || '';
+        if (err.toLowerCase().includes('rate limit')) {
+          setErrorMessage('Supabase email rate limit reached (max 3-4 signup emails/hour). You can disable "Confirm email" in Supabase Auth settings to remove this limit, or wait a few minutes.');
+        } else {
+          setErrorMessage(err || 'Unable to register profile in Supabase. Please check your network or try a different email.');
+        }
+        return;
+      }
+
+      const profile = registeredProfile.user || registeredProfile;
       const newUser = {
-        name: registeredProfile?.full_name || fullName.trim(),
-        email: registeredProfile?.email || targetEmail,
-        phone: registeredProfile?.phone || phone.trim(),
-        role: registeredProfile?.role || selectedRole,
-        detail: registeredProfile?.detail || roleDetail || 'Visakhapatnam Corridor',
-        token: 'jwt-auth-token-' + Date.now(),
+        id: profile.id,
+        name: profile.name || profile.full_name || fullName.trim(),
+        email: profile.email || targetEmail,
+        phone: profile.phone || phone.trim(),
+        role: selectedRole,
+        detail: combinedDetail,
+        farmerId: selectedRole === 'farmer' ? farmerId.trim() : '',
+        shopLicenseId: selectedRole === 'kirana' ? shopLicenseId.trim() : '',
+        token: profile.token || ('jwt-auth-token-' + Date.now()),
         loginTime: new Date().toLocaleTimeString()
       };
 
@@ -300,40 +303,11 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
     }
   };
 
-  const handleSocialAuth = (provider = 'Google') => {
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      const socialUser = {
-        name: 'Sita Devi (Google User)',
-        email: 'user.google@farmdirect.in',
-        role: 'farmer',
-        authProvider: 'Google',
-        token: 'oauth-google-' + Date.now()
-      };
-      localStorage.setItem('farmdirect_user', JSON.stringify(socialUser));
-
-      try {
-        confetti({
-          particleCount: 60,
-          spread: 60,
-          origin: { y: 0.6 }
-        });
-      } catch (_) {}
-
-      setSuccessToast(`Signed in with ${provider}!`);
-      setTimeout(() => {
-        if (onLoginSuccess) onLoginSuccess(socialUser);
-        onClose();
-      }, 1000);
-    }, 800);
-  };
-
-  // Forgot Password: Send Temporary Password via Mail
-  const handleSendTemporaryPassword = (e) => {
+  // Forgot Password: Send Native Supabase Password Recovery Email
+  const handleSendPasswordReset = async (e) => {
     if (e) e.preventDefault();
     if (!resetEmail.trim()) {
-      setErrorMessage('Please enter your email address to receive a temporary password.');
+      setErrorMessage('Please enter your email address to receive password reset instructions.');
       return;
     }
     if (!resetEmail.includes('@') || !resetEmail.includes('.')) {
@@ -344,72 +318,27 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
     setIsLoading(true);
     setErrorMessage('');
 
-    // Generate a secure 6-digit temporary password formatted as FD-XXXXXX
-    const tempPass = 'FD-' + Math.floor(100000 + Math.random() * 900000);
-    setTemporaryPassword(tempPass);
-
-    // Save to localStorage for active session validation & temporary login
-    localStorage.setItem('farmdirect_temp_password', tempPass);
-    localStorage.setItem('farmdirect_temp_email', resetEmail);
-
-    // Save to Supabase 'temp_passwords' table for database persistence
-    dbSaveTemporaryPassword({ email: resetEmail, tempPassword: tempPass });
-
-    // 1. Dispatch real email via FormSubmit AJAX endpoint so the email arrives in recipient's mail inbox
     try {
-      const formData = new FormData();
-      formData.append('_subject', 'FarmDirect 2.0 - Your Temporary Login Password');
-      formData.append('_captcha', 'false');
-      formData.append('_template', 'table');
-      formData.append('recipient', resetEmail);
-      formData.append('temporary_password', tempPass);
-      formData.append(
-        'message',
-        `Your temporary login password for FarmDirect 2.0 is: ${tempPass}\n\nPlease use this temporary password to sign into your FarmDirect 2.0 account.`
-      );
-
-      fetch(`https://formsubmit.co/ajax/${encodeURIComponent(resetEmail)}`, {
-        method: 'POST',
-        headers: {
-          'Accept': 'application/json'
-        },
-        body: formData
-      }).catch((err) => {
-        console.warn('FormSubmit background mail dispatch notice:', err);
-      });
-    } catch (err) {
-      console.warn('Mail dispatch error:', err);
-    }
-
-    setTimeout(() => {
+      const res = await dbResetPasswordForEmail(resetEmail);
       setIsLoading(false);
-      setMailSent(true);
 
-      try {
-        confetti({
-          particleCount: 65,
-          spread: 60,
-          origin: { y: 0.6 }
-        });
-      } catch (_) {}
-
-      setSuccessToast(`Temporary password dispatched to ${resetEmail}!`);
-    }, 800);
-  };
-
-  const handleCopyPassword = () => {
-    if (temporaryPassword) {
-      navigator.clipboard.writeText(temporaryPassword);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (res && res.success) {
+        setMailSent(true);
+        setSuccessToast(`Password reset link dispatched to ${resetEmail}!`);
+        try {
+          confetti({
+            particleCount: 65,
+            spread: 60,
+            origin: { y: 0.6 }
+          });
+        } catch (_) {}
+      } else {
+        setErrorMessage(res?.error || 'Unable to send password recovery email. Please verify your email.');
+      }
+    } catch (err) {
+      setIsLoading(false);
+      setErrorMessage(err?.message || 'Password reset request failed.');
     }
-  };
-
-  const handleApplyTempPasswordAndLogin = () => {
-    setIdentifier(resetEmail);
-    setPassword(temporaryPassword);
-    setMode('login');
-    setSuccessToast('Temporary password auto-filled! Click Continue to sign in.');
   };
 
   if (!isOpen) return null;
@@ -429,15 +358,6 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
         className="relative w-full max-w-md bg-[#FAF6EF] rounded-[28px] shadow-2xl border border-[#78947F]/40 p-6 sm:p-8 transition-all my-8 text-[#102F27]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Left Vertical Ribbon / Tab */}
-        <div 
-          className="absolute -left-3 top-8 -rotate-90 origin-bottom-left flex items-center gap-1.5 px-3 py-1 rounded-t-lg bg-gradient-to-r from-[#185844] to-[#102F27] text-white text-[10px] font-bold tracking-wider shadow-md uppercase select-none pointer-events-none border-t border-l border-[#78947F]/40"
-          style={{ transform: 'rotate(-90deg) translateX(-100%)', transformOrigin: 'top left' }}
-        >
-          <ShieldCheck className="w-3 h-3 text-[#B08A4F]" />
-          <span>Secured by FarmDirect</span>
-        </div>
-
         {/* Close Button */}
         <button
           onClick={onClose}
@@ -511,95 +431,40 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
           </div>
         )}
 
-        {/* Google Authentication Button */}
-        {mode !== 'forgot' && (
-          <div className="mb-6">
-            <button
-              type="button"
-              onClick={() => handleSocialAuth('Google')}
-              className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:border-slate-300 dark:border-slate-600 transition-all shadow-sm group text-xs font-semibold text-slate-700 dark:text-slate-200"
-              title="Continue with Google"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 24 24">
-                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"/>
-                <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 10.04 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
-                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-              </svg>
-              <span>Continue with Google</span>
-            </button>
-          </div>
-        )}
-
-        {/* Divider: "or" */}
-        {mode !== 'forgot' && (
-          <div className="relative flex items-center justify-center mb-6">
-            <div className="border-t border-slate-200 dark:border-slate-700/80 w-full" />
-            <span className="bg-white dark:bg-[#111D15] px-3 text-xs font-medium text-slate-400 uppercase tracking-wider">
-              or
-            </span>
-            <div className="border-t border-slate-200 dark:border-slate-700/80 w-full" />
-          </div>
-        )}
-
         {/* Main Content: Forgot Password Flow or Login/Register Form */}
         {mode === 'forgot' ? (
-          /* ================= FORGOT PASSWORD / TEMPORARY PASSWORD VIEW ================= */
+          /* ================= FORGOT PASSWORD / SUPABASE AUTH RECOVERY ================= */
           <div className="space-y-4 animate-in fade-in duration-200">
             {!mailSent ? (
-              /* Step 1: Enter Email to Receive Temporary Password */
-              <form onSubmit={handleSendTemporaryPassword} className="space-y-4">
+              /* Step 1: Enter Email to Receive Password Reset Link */
+              <form onSubmit={handleSendPasswordReset} className="space-y-4">
 
                 {/* Email Address Input */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#102F27] mb-1.5">
                     Registered Email Address
                   </label>
                   <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#78947F]">
                       <Mail className="w-4 h-4" />
                     </div>
                     <input
                       type="email"
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
-                      placeholder="e.g. ramesh.farmer@farmdirect.in"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:focus:ring-emerald-500/50 focus:border-indigo-600 dark:focus:border-emerald-500 transition-all"
+                      placeholder="e.g. name@example.com"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40 focus:border-[#185844] transition-all"
                       required
                       autoFocus
                     />
                   </div>
                 </div>
 
-                {/* Quick Test Demo Emails */}
-                <div>
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                    Quick Fill Test Accounts:
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { name: 'Farmer', email: 'ramesh.farmer@farmdirect.in' },
-                      { name: 'Bulk Customer', email: 'pooja.bulk@farmdirect.in' },
-                      { name: 'Kirana', email: 'suresh.kirana@vizaghub.in' },
-                      { name: 'Household', email: 'ananya.vizag@gmail.com' }
-                    ].map((demo) => (
-                      <button
-                        key={demo.email}
-                        type="button"
-                        onClick={() => setResetEmail(demo.email)}
-                        className="px-2.5 py-1 rounded-lg text-[10px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60 transition-colors cursor-pointer"
-                      >
-                        {demo.name}: <span className="font-mono opacity-80">{demo.email}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Send Temporary Password Button */}
+                {/* Send Password Reset Email Button */}
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-sm tracking-wide text-white uppercase bg-[#635BFF] hover:bg-[#5349e8] dark:bg-emerald-600 dark:hover:bg-emerald-500 transition-all shadow-md shadow-indigo-600/20 dark:shadow-emerald-900/30 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 mt-2 disabled:opacity-75 disabled:pointer-events-none cursor-pointer"
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm tracking-wide text-[#F2EBDD] uppercase bg-[#185844] hover:bg-[#102F27] transition-all shadow-md shadow-[#102F27]/20 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 mt-2 disabled:opacity-75 disabled:pointer-events-none cursor-pointer"
                 >
                   {isLoading ? (
                     <>
@@ -607,12 +472,12 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
                       </svg>
-                      <span>Generating & Sending Temporary Password...</span>
+                      <span>Sending Password Reset Email...</span>
                     </>
                   ) : (
                     <>
                       <Mail className="w-4 h-4" />
-                      <span>Send Temporary Password to Mail</span>
+                      <span>Send Password Reset Link</span>
                     </>
                   )}
                 </button>
@@ -625,7 +490,7 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                       setMode('login');
                       setErrorMessage('');
                     }}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#78947F] hover:text-[#185844] transition-colors cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Back to Sign In</span>
@@ -633,16 +498,19 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                 </div>
               </form>
             ) : (
-              /* Step 2: Temporary Password Dispatched Success State */
+              /* Step 2: Password Recovery Email Dispatched State */
               <div className="space-y-4 animate-in fade-in duration-300">
                 {/* Confirmation Alert */}
-                <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/40 text-xs text-emerald-900 dark:text-emerald-200 space-y-1.5 shadow-sm">
-                  <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300 text-sm">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span>Temporary Password Sent to Your Mail!</span>
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-500/40 text-xs text-emerald-900 space-y-2 shadow-sm">
+                  <div className="flex items-center gap-2 font-bold text-emerald-800 text-sm">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                    <span>Password Reset Link Dispatched</span>
                   </div>
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 leading-relaxed">
-                    We have dispatched an email containing your temporary password to <span className="font-semibold underline underline-offset-2">{resetEmail}</span>.
+                  <p className="text-xs text-emerald-700 leading-relaxed">
+                    A secure password recovery email has been sent to <span className="font-semibold underline underline-offset-2">{resetEmail}</span> via Supabase Auth.
+                  </p>
+                  <p className="text-[11px] text-emerald-600">
+                    Please open the link in your email to choose and establish your new encrypted password.
                   </p>
                 </div>
 
@@ -652,101 +520,45 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                     href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(resetEmail)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 border border-slate-200/80 dark:border-slate-700 transition-all hover:scale-[1.02] shadow-sm"
+                    className="py-2.5 px-3 rounded-xl bg-[#FAF6EF] hover:bg-[#EBE3D3] text-xs font-semibold text-[#102F27] flex items-center justify-center gap-1.5 border border-[#78947F]/30 transition-all hover:scale-[1.01] shadow-sm"
                   >
-                    <ExternalLink className="w-3.5 h-3.5 text-indigo-500 dark:text-emerald-400" />
+                    <ExternalLink className="w-3.5 h-3.5 text-[#185844]" />
                     <span>Open Gmail</span>
                   </a>
                   <a
-                    href={`mailto:${resetEmail}?subject=FarmDirect%20Password%20Reset&body=Temporary%20password:%20${temporaryPassword}`}
-                    className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 border border-slate-200/80 dark:border-slate-700 transition-all hover:scale-[1.02] shadow-sm"
+                    href={`mailto:${resetEmail}`}
+                    className="py-2.5 px-3 rounded-xl bg-[#FAF6EF] hover:bg-[#EBE3D3] text-xs font-semibold text-[#102F27] flex items-center justify-center gap-1.5 border border-[#78947F]/30 transition-all hover:scale-[1.01] shadow-sm"
                   >
-                    <Mail className="w-3.5 h-3.5 text-indigo-500 dark:text-emerald-400" />
+                    <Mail className="w-3.5 h-3.5 text-[#185844]" />
                     <span>Open Mail App</span>
                   </a>
                 </div>
 
-                {/* Interactive Simulated Inbox / Live Dispatch Card */}
-                <div className="p-4 rounded-2xl bg-gradient-to-b from-slate-50 to-slate-100/90 dark:from-slate-800/80 dark:to-[#0d1611] border border-slate-200 dark:border-slate-700/80 shadow-inner space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700/70 text-[11px]">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
-                        Dispatched Mail Notification
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      Just now
-                    </span>
-                  </div>
-
-                  <div className="text-[11px] space-y-0.5 text-slate-600 dark:text-slate-300">
-                    <p><span className="font-semibold text-slate-400">From:</span> FarmDirect Security &lt;security@farmdirect.in&gt;</p>
-                    <p><span className="font-semibold text-slate-400">To:</span> <span className="font-semibold text-slate-900 dark:text-white font-mono">{resetEmail}</span></p>
-                    <p><span className="font-semibold text-slate-400">Subject:</span> Your Temporary Password for FarmDirect 2.0</p>
-                  </div>
-
-                  {/* Temporary Password Highlight Box */}
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-black/40 border border-indigo-100 dark:border-emerald-500/20 text-center space-y-2 shadow-sm">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      Your 6-Digit Temporary Password:
-                    </p>
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="font-mono text-2xl font-black tracking-widest text-indigo-600 dark:text-emerald-400 bg-indigo-50/80 dark:bg-emerald-950/80 px-4 py-1.5 rounded-xl border border-indigo-200 dark:border-emerald-500/40 select-all">
-                        {temporaryPassword}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleCopyPassword}
-                        className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer hover:scale-105 active:scale-95"
-                        title="Copy Temporary Password"
-                      >
-                        {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    {copied && (
-                      <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 animate-in fade-in">
-                        ✓ Copied to clipboard!
-                      </p>
-                    )}
-                    <p className="text-[10px] text-slate-400">
-                      Valid for 15 minutes. Use this temporary password to log in.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Primary Auto-Fill & Sign In Button */}
+                {/* Return to Sign In Button */}
                 <button
                   type="button"
-                  onClick={handleApplyTempPasswordAndLogin}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-sm tracking-wide text-white uppercase bg-[#635BFF] hover:bg-[#5349e8] dark:bg-emerald-600 dark:hover:bg-emerald-500 transition-all shadow-md shadow-indigo-600/20 dark:shadow-emerald-900/30 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
+                  onClick={() => {
+                    setMode('login');
+                    setMailSent(false);
+                    setErrorMessage('');
+                  }}
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm tracking-wide text-[#F2EBDD] uppercase bg-[#185844] hover:bg-[#102F27] transition-all shadow-md shadow-[#102F27]/20 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
-                  <span>Auto-Fill & Sign In Now</span>
+                  <span>Return to Sign In</span>
                 </button>
 
                 {/* Footer Navigation */}
-                <div className="flex items-center justify-between pt-1 text-xs">
+                <div className="flex items-center justify-center pt-1 text-xs">
                   <button
                     type="button"
                     onClick={() => {
                       setMailSent(false);
                       setErrorMessage('');
                     }}
-                    className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 underline transition-colors cursor-pointer"
+                    className="text-[#78947F] hover:text-[#102F27] underline transition-colors cursor-pointer"
                   >
                     Resend / Change Email
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('login');
-                      setErrorMessage('');
-                    }}
-                    className="font-semibold text-indigo-600 hover:text-indigo-700 dark:text-emerald-400 dark:hover:text-emerald-300 inline-flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <span>Back to Sign In</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -759,16 +571,16 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
             /* ================= LOGIN FIELDS ================= */
             <>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Email address, phone number or username
+                <label className="block text-xs font-semibold text-[#102F27] mb-1.5">
+                  Email address or mobile phone
                 </label>
                 <div className="relative">
                   <input
                     type="text"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="e.g. ramesh.farmer@farmdirect.in"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:focus:ring-emerald-500/50 focus:border-indigo-600 dark:focus:border-emerald-500 transition-all"
+                    placeholder="e.g. user@domain.com or +91 98480..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40 focus:border-[#185844] transition-all"
                     required
                   />
                 </div>
@@ -776,7 +588,7 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="block text-xs font-semibold text-[#102F27]">
                     Password
                   </label>
                   <button
@@ -790,7 +602,7 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                         setResetEmail(identifier);
                       }
                     }}
-                    className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors cursor-pointer"
+                    className="text-[11px] font-medium text-[#185844] hover:text-[#102F27] transition-colors cursor-pointer"
                   >
                     Forgot password?
                   </button>
@@ -801,13 +613,13 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:focus:ring-emerald-500/50 focus:border-indigo-600 dark:focus:border-emerald-500 transition-all"
+                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40 focus:border-[#185844] transition-all"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#78947F] hover:text-[#102F27]"
                     aria-label="Toggle password visibility"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -816,17 +628,17 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
               </div>
 
               <div className="flex items-center justify-between pt-1">
-                <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-600 dark:text-slate-400">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-[#78947F]">
                   <input
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:bg-earth-darkCard dark:border-slate-700"
+                    className="w-4 h-4 rounded border-[#78947F]/40 text-[#185844] focus:ring-[#185844]"
                   />
                   <span>Remember this device</span>
                 </label>
-                <span className="text-[11px] text-slate-400 flex items-center gap-1 font-mono">
-                  <Lock className="w-3 h-3 text-emerald-500" /> 256-bit SSL
+                <span className="text-[11px] text-[#78947F] flex items-center gap-1 font-mono">
+                  <Lock className="w-3 h-3 text-[#185844]" /> 256-bit SSL
                 </span>
               </div>
             </>
@@ -835,7 +647,7 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
             <>
               {/* Full Name */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#102F27] mb-1">
                   Full Name
                 </label>
                 <input
@@ -843,14 +655,14 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="e.g. Ramesh Kumar Naidu"
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:focus:ring-emerald-500/50 transition-all"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40 transition-all"
                   required
                 />
               </div>
 
               {/* Stakeholder Role Picker */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-[#102F27] mb-1.5">
                   Select Your Ecosystem Role
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -863,25 +675,21 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                         type="button"
                         onClick={() => {
                           setSelectedRole(r.id);
-                          setRoleDetail(r.defaultDetail);
+                          setRoleDetail('');
+                          setShowDetailSuggestions(false);
                         }}
-                        className={`p-2.5 rounded-xl border text-left transition-all flex items-start gap-2 cursor-pointer ${
+                        className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2 cursor-pointer ${
                           isSelected
                             ? 'bg-[#185844]/15 border-[#185844] ring-1 ring-[#185844]/30'
                             : 'border-[#78947F]/30 hover:bg-[#F2EBDD]/50'
                         }`}
                       >
-                        <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${
+                        <Icon className={`w-4 h-4 shrink-0 ${
                           isSelected ? 'text-[#185844]' : 'text-[#78947F]'
                         }`} />
-                        <div>
-                          <div className="text-xs font-bold text-[#102F27] leading-tight">
-                            {r.name}
-                          </div>
-                          <div className="text-[10px] text-[#78947F]">
-                            {r.badge}
-                          </div>
-                        </div>
+                        <span className="text-xs font-bold text-[#102F27] leading-tight">
+                          {r.name}
+                        </span>
                       </button>
                     );
                   })}
@@ -891,7 +699,7 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
               {/* Email & Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#102F27] mb-1">
                     Email Address
                   </label>
                   <input
@@ -899,11 +707,11 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@domain.com"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    className="w-full px-3 py-2 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#102F27] mb-1">
                     Mobile Phone (Dual-OTP)
                   </label>
                   <input
@@ -911,30 +719,116 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98480 12345"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    className="w-full px-3 py-2 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40"
                   />
                 </div>
               </div>
 
               {/* Role specific detail field */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              <div className="relative">
+                <label className="block text-xs font-semibold text-[#102F27] mb-1">
                   {selectedRole === 'farmer' ? 'Farmland Village & Mandal' :
                    selectedRole === 'kirana' ? 'Kirana Store Name & Ward' : 'Delivery Address, Colony, or Organization'}
                 </label>
                 <input
                   type="text"
                   value={roleDetail}
-                  onChange={(e) => setRoleDetail(e.target.value)}
+                  onChange={(e) => {
+                    setRoleDetail(e.target.value);
+                    setShowDetailSuggestions(true);
+                  }}
+                  onFocus={() => {
+                    if (roleDetail.trim().length > 0) {
+                      setShowDetailSuggestions(true);
+                    }
+                  }}
+                  onBlur={() => {
+                    setTimeout(() => setShowDetailSuggestions(false), 200);
+                  }}
                   placeholder={roles.find(r => r.id === selectedRole)?.placeholder}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                  className="w-full px-3 py-2 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40"
+                  autoComplete="off"
                 />
+
+                {/* Suggestions Dropdown (Only appears after user starts typing) */}
+                {showDetailSuggestions && roleDetail.trim().length > 0 && activeSuggestions.length > 0 && (
+                  <div className="absolute z-30 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[#78947F]/30 bg-[#FAF6EF] shadow-lg py-1">
+                    <div className="px-2.5 py-1 text-[10px] uppercase font-bold text-[#78947F] border-b border-[#78947F]/15">
+                      Suggested Locations
+                    </div>
+                    {activeSuggestions.map((suggestion, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setRoleDetail(suggestion);
+                          setShowDetailSuggestions(false);
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-xs text-[#102F27] hover:bg-[#185844]/10 transition-colors flex items-center justify-between cursor-pointer"
+                      >
+                        <span>{suggestion}</span>
+                        <span className="text-[10px] text-[#78947F]">Select</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
+
+              {/* Farmer ID input (Mandatory for Farmer registration) */}
+              {selectedRole === 'farmer' && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-[#102F27]">
+                      Farmer ID / e-Crop Passbook Number
+                    </label>
+                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.2 rounded border border-emerald-300">
+                      Required
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={farmerId}
+                    onChange={(e) => setFarmerId(e.target.value)}
+                    placeholder="e.g. AP-FAR-88412 or RB-VZ-99214"
+                    className="w-full px-3 py-2 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-xs font-mono text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40"
+                    required
+                  />
+                  <p className="text-[10px] text-[#78947F] mt-0.5">
+                    Official state e-Crop land registration / Rythu Bharosa passbook ID.
+                  </p>
+                </div>
+              )}
+
+              {/* Shop Licence ID input (Mandatory for Kirana Depot registration) */}
+              {selectedRole === 'kirana' && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-[#102F27]">
+                      Shop Licence ID / Trade License Number
+                    </label>
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded border border-amber-300">
+                      Required
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={shopLicenseId}
+                    onChange={(e) => setShopLicenseId(e.target.value)}
+                    placeholder="e.g. AP-VZG-KIRANA-4821-LIC or VMC/TL/2026/891"
+                    className="w-full px-3 py-2 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-xs font-mono text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40"
+                    required
+                  />
+                  <p className="text-[10px] text-[#78947F] mt-0.5">
+                    Municipal trade license / shop establishment ID for micro-depot commercial accreditation.
+                  </p>
+                </div>
+              )}
 
               {/* Password & Confirm */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#102F27] mb-1">
                     Password
                   </label>
                   <div className="relative">
@@ -943,20 +837,20 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Min 6 characters"
-                      className="w-full px-3 py-2 pr-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                      className="w-full px-3 py-2 pr-8 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40"
                       required
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#78947F]"
                     >
                       {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#102F27] mb-1">
                     Confirm Password
                   </label>
                   <div className="relative">
@@ -965,13 +859,13 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full px-3 py-2 pr-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-earth-darkCard/90 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                      className="w-full px-3 py-2 pr-8 rounded-xl border border-[#78947F]/40 bg-[#FAF6EF] text-sm text-[#102F27] placeholder:text-[#78947F]/60 focus:outline-none focus:ring-2 focus:ring-[#185844]/40"
                       required
                     />
                     <button
                       type="button"
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#78947F]"
                     >
                       {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
@@ -985,7 +879,7 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 px-4 rounded-xl font-bold text-sm tracking-wide text-[#F2EBDD] uppercase bg-gradient-to-r from-[#185844] via-[#102F27] to-[#185844] hover:from-[#23785F] hover:to-[#185844] border border-[#78947F]/30 transition-all shadow-md shadow-[#102F27]/30 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 mt-2 disabled:opacity-75 disabled:pointer-events-none cursor-pointer"
+            className="w-full py-3 px-4 rounded-xl font-bold text-sm tracking-wide text-[#F2EBDD] uppercase bg-[#185844] hover:bg-[#102F27] border border-[#78947F]/30 transition-all shadow-md shadow-[#102F27]/20 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 mt-2 disabled:opacity-75 disabled:pointer-events-none cursor-pointer"
           >
             {isLoading ? (
               <>
@@ -1002,9 +896,9 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
         </form>
         )}
 
-        {/* Footer Toggle (Matches "No account? Sign up" from user image) */}
+        {/* Footer Toggle */}
         {mode !== 'forgot' && (
-        <div className="mt-6 text-center text-xs text-slate-600 dark:text-slate-400">
+        <div className="mt-6 text-center text-xs text-[#78947F]">
           {mode === 'login' ? (
             <p>
               No account?{' '}
@@ -1014,7 +908,7 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                   setMode('register');
                   setErrorMessage('');
                 }}
-                className="font-semibold text-indigo-600 hover:text-indigo-700 dark:text-emerald-400 dark:hover:text-emerald-300 underline underline-offset-2 transition-colors ml-1"
+                className="font-semibold text-[#185844] hover:text-[#102F27] underline underline-offset-2 transition-colors ml-1"
               >
                 Sign up
               </button>
@@ -1028,42 +922,12 @@ export default function AuthPage({ isOpen, initialMode = 'login', onClose, onLog
                   setMode('login');
                   setErrorMessage('');
                 }}
-                className="font-semibold text-indigo-600 hover:text-indigo-700 dark:text-emerald-400 dark:hover:text-emerald-300 underline underline-offset-2 transition-colors ml-1"
+                className="font-semibold text-[#185844] hover:text-[#102F27] underline underline-offset-2 transition-colors ml-1"
               >
                 Sign in
               </button>
             </p>
           )}
-        </div>
-        )}
-
-        {/* Quick Demo Logins Bar (Super helpful for academic evaluation & quick test!) */}
-        {mode !== 'forgot' && (
-        <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
-            <span className="flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-amber-500" />
-              1-Click Demo Logins
-            </span>
-            <span className="text-[10px] text-slate-400">Click to auto-fill</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {demoUsers.map((u) => (
-              <button
-                key={u.role}
-                type="button"
-                onClick={() => handleQuickFill(u)}
-                className="text-left px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-700 text-[10px] text-slate-700 dark:text-slate-300 transition-colors truncate"
-              >
-                <span className="font-bold block text-slate-900 dark:text-slate-100 truncate">
-                  {u.name}
-                </span>
-                <span className="text-[9px] text-slate-400 font-mono block truncate">
-                  {u.identifier}
-                </span>
-              </button>
-            ))}
-          </div>
         </div>
         )}
       </div>

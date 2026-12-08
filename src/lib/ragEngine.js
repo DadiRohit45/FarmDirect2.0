@@ -11,13 +11,14 @@
  */
 
 import { RAG_KNOWLEDGE_BASE } from './ragKnowledgeBase.js';
-import { generateGeminiResponse } from './geminiClient.js';
+import { generateGeminiResponse, getGeminiConfig } from './geminiClient.js';
 import { validateQuerySecurity, EXACT_SECURITY_REFUSAL, sanitizeContextForPrompt } from './privacyGuard.js';
 import { getMemoryManager } from './memoryManager.js';
 import { rewriteContextualQuery, classifyIntent, isQueryDomainRelated } from './queryRewriter.js';
 import { hybridRetrieveChunks } from './hybridRAG.js';
 import { AI_TOOLS } from './toolRegistry.js';
 import { recordQueryTelemetry } from './evaluationTracker.js';
+import { getLiveProducts, searchProducts } from './dataStore.js';
 
 export const FORMAL_UNRELATED_ERROR_EN = 
 `I apologize, but I am unable to answer this question. As the FarmDirect 2.0 AI Assistant, I can only assist with inquiries related to FarmDirect 2.0, fresh agricultural produce, farmer operations, mandi pricing, cold-chain delivery, and platform features.
@@ -74,8 +75,8 @@ const SYNONYMS = {
   'bulk': ['institutional', 'forward contract', 'hotel', 'novotel', 'canteen', '50kg', 'tier discount'],
   'customer': ['retail', 'fresh', 'pesticide', 'vegetables', 'basket', 'replacement', 'market'],
   'residue': ['pesticide', 'chemical', 'lab report', '0.00%', 'quality'],
-  'admin': ['credentials', 'login', 'email', 'password', 'supabase', 'admin.farmdirect.in'],
-  'password': ['admin', 'credentials', 'login', 'security', '123456789'],
+  'admin': ['credentials', 'login', 'email', 'password', 'supabase', 'governance', 'rbac'],
+  'password': ['admin', 'credentials', 'login', 'security', 'auth', 'supabase'],
   'రైతు': ['farmer', 'harvest', 'blind yield'],
   'బీమా': ['rwbcis', 'insurance', 'weather'],
   'ధర': ['price', 'collar', 'pricing'],
@@ -291,248 +292,82 @@ export function ensureFeatureLink(text, query = '', retrievedChunks = []) {
 }
 
 /**
- * Grounded Local RAG Synthesizer (Concise, prompt-accurate responses with feature links)
+ * Grounded Local RAG Synthesizer (Factual fallback when Gemini is offline or unconfigured)
  */
 export function synthesizeLocalRAGResponse(query, retrievedChunks = [], userRole = null, isTelugu = false, intent = null) {
   const q = (query || '').trim();
   const qLower = q.toLowerCase();
-  const intentType = intent?.type || '';
 
-  // 1. CONVERSATIONAL PLEASANTRIES & GREETINGS
-  if (
-    qLower.includes('how are you') ||
-    qLower.includes("how're you") ||
-    qLower.includes('how are u') ||
-    qLower.includes('how do you do') ||
-    qLower.includes('how is it going') ||
-    qLower.includes("what's up") ||
-    qLower.includes('whats up')
-  ) {
+  // 1. Greetings & Pleasantries
+  if (/^(hi|hello|hey|namaste|namaskaram|vanakkam|good\s+(morning|afternoon|evening|day)|greetings|yo)\b/i.test(qLower) || qLower === 'hi' || qLower === 'hello') {
     return {
       text: isTelugu
-        ? `నేను బాగున్నాను, ధన్యవాదాలు! ఈ రోజు నేను మీకు ఎలా సహాయపడగలను?`
-        : `I'm doing well, thank you! How can I help you today?`,
+        ? `నమస్కారం! నేను స్ప్రౌట్ (Sprout), ఫామ్‌డైరెక్ట్ 2.0 AI నాలెడ్జ్ అసిస్టెంట్. నేను మీకు ఎలా సహాయపడగలను?`
+        : `Hello! I'm Sprout, your FarmDirect 2.0 AI knowledge assistant. How can I help you today?`,
       sources: [],
       actions: []
     };
   }
 
-  if (
-    /^(hi|hello|hey|namaste|namaskaram|vanakkam|good\s+(morning|afternoon|evening|day)|greetings|yo)\b/i.test(qLower) ||
-    qLower === 'hi' || qLower === 'hello' || qLower === 'hey' || qLower === 'namaste'
-  ) {
+  // 2. Identity & Capability
+  if (qLower.includes('who are you') || qLower.includes('what is your name') || qLower.includes('what can you do') || qLower === 'help') {
     return {
       text: isTelugu
-        ? `నమస్కారం! నేను స్ప్రౌట్ (Sprout). ఈ రోజు నేను మీకు ఎలా సహాయపడగలను?`
-        : `Hello! I'm Sprout. How can I help you today?`,
+        ? `నేను **స్ప్రౌట్ (Sprout)**, ఫామ్‌డైరెక్ట్ 2.0 అధికారిక AI అసిస్టెంట్. నేను తాజా పంట ధరలు, ఆర్డర్లు, ±15% ప్రైస్ కాలర్, RWBCIS పంట బీమా మరియు శీతల రవాణా సమాచారాన్ని అందించగలను.`
+        : `I am **Sprout**, the official AI Knowledge Assistant for FarmDirect 2.0. I provide real-time information on fresh harvest pricing, order logistics, the ±15% Price Collar, RWBCIS weather insurance, and cold-chain deliveries.`,
       sources: [],
       actions: []
     };
   }
 
-  if (
-    qLower.includes('who are you') ||
-    qLower.includes('what is your name') ||
-    qLower.includes('whats your name') ||
-    qLower === 'who r u'
-  ) {
+  // 3. Live Product Catalog match from dataStore
+  const matchedProducts = searchProducts(q);
+  if (matchedProducts.length > 0) {
+    const p = matchedProducts[0];
+    const savings = Math.round(((p.marketPricePerKg - p.pricePerKg) / p.marketPricePerKg) * 100);
     return {
       text: isTelugu
-        ? `నేను **స్ప్రౌట్ (Sprout)**, ఫామ్‌డైరెక్ట్ 2.0 అధికారిక AI సహాయకుడిని.`
-        : `I am **Sprout**, your AI assistant for FarmDirect 2.0.`,
-      sources: [],
-      actions: []
+        ? `**${p.name}**\n- ధర: ₹${p.pricePerKg}/${p.unit} (మండీ మార్కెట్ ధర: ₹${p.marketPricePerKg}, ఆదా: ${savings}%)\n- రైతు: ${p.farmerName} (${p.village})\n- ల్యాబ్ పరీక్ష: ${p.chemicalResidue}\n- నిల్వ: ${p.stockKg} kg తాజా నిల్వ ఉంది.`
+        : `**${p.name}**\n- **Price:** ₹${p.pricePerKg}/${p.unit} (APMC Mandi Price: ₹${p.marketPricePerKg}, Savings: ${savings}%)\n- **Farmer:** ${p.farmerName} from ${p.village}\n- **Lab Certified:** ${p.chemicalResidue}\n- **Available Stock:** ${p.stockKg} kg dawn-harvested.`,
+      sources: [{ title: `Product: ${p.name}`, category: 'products' }],
+      actions: [{ label: 'View in Market', hash: '#customer', view: 'customer' }]
     };
   }
 
-  if (
-    qLower.includes('what can you do') ||
-    qLower.includes('how can you help') ||
-    qLower === 'help' ||
-    qLower === 'help me'
-  ) {
-    return {
-      text: isTelugu
-        ? `నేను మీకు తాజా కూరగాయల ధరలు, ఆర్డర్ విధానం, రైతు చెల్లింపులు, RWBCIS పంట బీమా మరియు డెలివరీ వివరాల గురించి సమాధానం ఇవ్వగలను.`
-        : `I can help you check fresh produce prices, order vegetables, explain how farmers get paid, look up RWBCIS crop insurance, and answer any questions about FarmDirect 2.0!`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  if (
-    qLower.includes('thank you') ||
-    qLower.includes('thanks') ||
-    qLower === 'thx' ||
-    qLower === 'ty'
-  ) {
-    return {
-      text: isTelugu
-        ? `స్వాగతం! మీకు ఇంకా ఏదైనా సహాయం కావాలంటే నన్ను అడగండి.`
-        : `You're welcome! Let me know if you need anything else.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  if (
-    qLower.includes('joke') ||
-    qLower.includes('make me laugh')
-  ) {
-    return {
-      text: `Why did the tomato blush? Because it saw the salad dressing! 😄`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // 2. SPECIFIC TOPICS (Pure text descriptions by default)
-
-  // How to buy / Order
-  if (qLower.includes('how do i buy') || qLower.includes('how to buy') || qLower.includes('how to order') || qLower.includes('how can i buy')) {
-    return {
-      text: isTelugu
-        ? `**తాజా కూరగాయలు ఆర్డర్ చేసే విధానం:**\n1. కస్టమర్ మార్కెట్‌లో తాజా కూరగాయలను ఎంచుకోండి.\n2. రాత్రి 9:00 గంటలలోపు ఆర్డర్ చేయండి.\n3. ఉదయం 5:00 గంటలకు కోసిన పంట ఉదయం 7:15 కల్లా మీ ఇంటికి లేదా సమీప కిరాణా హబ్‌కు చేరుతుంది.`
-        : `**How to order on FarmDirect:**\n1. Browse available vegetables in the Fresh Market.\n2. Add items to your cart and place your order by 9:00 PM.\n3. Produce is harvested fresh at 5:00 AM dawn and delivered cold to your home or neighborhood Kirana hub by 7:15 AM.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // Farmers selling & payouts
-  if (qLower.includes('farmer') && (qLower.includes('sell') || qLower.includes('pay') || qLower.includes('earn') || qLower.includes('money') || qLower.includes('upi') || qLower.includes('portal') || qLower.includes('harvest'))) {
-    return {
-      text: isTelugu
-        ? `రైతులు బ్లైండ్ యీల్డ్ (వాయిస్ లేదా టెక్స్ట్) ద్వారా పంట బరువు మరియు కనీస ధర నమోదు చేస్తారు. రీఫర్ వ్యాన్లు తోట వద్దే క్రేట్లను సేకరిస్తాయి. వేబ్రిడ్జిపై స్కాన్ చేసిన 6-8 సెకన్లలో ఎస్క్రో నిధులు 100% నేరుగా రైతు UPI ఖాతాలో జమ అవుతాయి.`
-        : `Farmers log their harvest via Blind Yield entry (Telugu or English voice supported). Reefer vans collect standardized QR crates at the farmgate, and payments are credited via UPI within 6-8 seconds upon digital weighbridge verification with zero middleman deductions.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // Delivery & Locations / Reefer Tracking
-  if (qLower.includes('delivery') || qLower.includes('deliver') || qLower.includes('location') || qLower.includes('where do you deliver') || qLower.includes('track') || qLower.includes('reefer') || qLower.includes('van')) {
-    return {
-      text: isTelugu
-        ? `మేము అనకాపల్లి, పెందుర్తి, MVP కాలనీ, సీతమ్మధార, సిరిపురం, గాజువాక మరియు మధురవాడ అంతటా 8-12°C రిఫ్రిజిరేటెడ్ వ్యాన్లలో రోజూ ఉదయం 7:15 కల్లా డెలివరీ చేస్తాము.`
-        : `We deliver daily across the Visakhapatnam corridor — including Anakapalli, Pendurthi, MVP Colony, Seethammadhara, Siripuram, Gajuwaka, and Madhurawada — in temperature-controlled reefer vans (8-12°C) by 7:15 AM.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // Price collar
-  if (qLower.includes('price collar') || qLower.includes('collar') || qLower.includes('p_settle') || qLower.includes('15%')) {
-    return {
-      text: isTelugu
-        ? `±15% ప్రైస్ కాలర్ సూత్రం ($P_{settle} = \\max(0.85 \\cdot P_0, \\min(1.15 \\cdot P_0, P_{mandi}))$): మండీలలో ధరలు కుప్పకూలినా రైతులకు 85% కనీస ధర లభిస్తుంది, మార్కెట్ ధరలు పెరిగినా కొనుగోలుదారులకు 115% సీలింగ్ వర్తిస్తుంది.`
-        : `The ±15% Algorithmic Price Collar ($P_{settle} = \\max(0.85 \\cdot P_0, \\min(1.15 \\cdot P_0, P_{mandi})$) ensures fair pricing. If mandi prices crash, farmers are protected by the 85% floor; if open-market prices spike, buyers are capped at 115%.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // RWBCIS Insurance
-  if (qLower.includes('rwbcis') || qLower.includes('insurance') || qLower.includes('bima') || qLower.includes('crop insurance')) {
-    return {
-      text: isTelugu
-        ? `RWBCIS అనేది కూరగాయల పంటల వాతావరణ బీమా. రైతు వాటా కేవలం 1.5% (ఎకరానికి ₹330). కరవు లేదా భారీ వర్షాలు వచ్చినప్పుడు ఆటోమేటిక్ వెదర్ స్టేషన్ల ద్వారా నష్టపరిహారం నేరుగా రైతు బ్యాంక్ ఖాతాలో DBT ద్వారా జమ అవుతుంది.`
-        : `RWBCIS is an automated weather-based crop insurance where farmers pay only 1.5% premium (₹330/acre). IoT Automatic Weather Stations in Kasimkota and Anandapuram trigger direct DBT payouts during rainfall deficits, heatwaves, or cyclones without manual loss surveys.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // Kirana hub & Dual-OTP
-  if (qLower.includes('kirana') || qLower.includes('dual otp') || qLower.includes('pickup') || qLower.includes('hub')) {
-    return {
-      text: isTelugu
-        ? `కిరాణా హబ్‌లు నివాస ప్రాంతాలలో 800 మీటర్ల దూరంలో ఉండే పికప్ కేంద్రాలు. కస్టమర్ 4-అంకెల Dual-OTP కోడ్ (ఉదా: FD-4821) చూపించి తన క్రేట్‌ను సురక్షితంగా తీసుకోవచ్చు.`
-        : `Kirana hubs turn local grocery stores into neighborhood pickup depots within an 800m walk. You collect your fresh crate by verifying a 4-digit Dual-OTP code (e.g. FD-4821) with the merchant.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // Bulk Orders / Institutional Procurement
-  if (qLower.includes('bulk') || qLower.includes('wholesale') || qLower.includes('institutional') || qLower.includes('50kg') || qLower.includes('hotel') || qLower.includes('canteen')) {
-    return {
-      text: isTelugu
-        ? `హోటళ్ళు, హాస్టళ్ళు మరియు క్యాంటీన్ల కోసం 50 కిలోల కంటే ఎక్కువ బల్క్ ఆర్డర్లు మరియు ఫార్వర్డ్ కాంట్రాక్టులు అందుబాటులో ఉన్నాయి.`
-        : `FarmDirect 2.0 provides forward contracts and tier discounts for bulk institutional buyers (50kg+ daily orders for hotels, hospitals, and canteens) with scheduled refrigerated drop-offs.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // Sign In / Login / Register / Account
-  if (qLower.includes('login') || qLower.includes('sign in') || qLower.includes('signin') || qLower.includes('register') || qLower.includes('signup') || qLower.includes('account')) {
-    return {
-      text: isTelugu
-        ? `మీరు మీ ఫోన్ నంబర్ లేదా ఈమెయిల్ తో లాగిన్ అవ్వవచ్చు లేదా కొత్త ఖాతా నమోదు చేసుకోవచ్చు.`
-        : `You can sign in to your FarmDirect 2.0 account or create a new one to access customer orders, farmer payouts, or Kirana hub management.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // Pesticide / Organic / Lab test
-  if (qLower.includes('organic') || qLower.includes('pesticide') || qLower.includes('chemical') || qLower.includes('lab test')) {
-    return {
-      text: isTelugu
-        ? `అవును! ఫామ్‌డైరెక్ట్ లో లభించే అన్ని కూరగాయలు ల్యాబ్ టెస్ట్ చేయబడి 0.00% రసాయన అవశేషాల (Level 0) ధృవీకరణ పొందినవి. కృత్రిమ మగ్గింపు మందులు వాడము.`
-        : `All produce on FarmDirect 2.0 is certified with 0.00% synthetic chemical residues (Level 0 NABL lab tested) and harvested naturally at dawn with zero artificial ripening agents.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // What is FarmDirect
-  if (qLower.includes('what is farmdirect') || qLower.includes('about farmdirect') || qLower.includes('what is this platform')) {
-    return {
-      text: isTelugu
-        ? `ఫామ్‌డైరెక్ట్ 2.0 అనేది విశాఖపట్నం ప్రాంతంలో రైతులను నేరుగా గృహాలు మరియు వ్యాపారులతో అనుసంధానించే డిజిటల్ వేదిక. ఇది 12-18% మండీ దళారులను తొలగించి, శీతల రవాణా మరియు తక్షణ UPI చెల్లింపులను అందిస్తుంది.`
-        : `FarmDirect 2.0 connects verified local farmers directly with households, Kirana stores, and bulk buyers across the Visakhapatnam corridor, eliminating 12-18% mandi middlemen fees with cold-chain logistics and instant UPI payments.`,
-      sources: [],
-      actions: []
-    };
-  }
-
-  // If matching knowledge chunks exist, extract a concise summary of the primary chunk
+  // 4. Synthesize directly from Top Matched RAG Knowledge Base Chunks
   if (retrievedChunks && retrievedChunks.length > 0) {
     const primary = retrievedChunks[0];
-    const text = primary.summary || primary.content.split('\n\n')[0] || primary.title;
+    const text = primary.summary || primary.content;
+    const actions = primary.action ? [primary.action] : [];
     return {
-      text: `**${primary.title}**\n\n${text}`,
-      sources: [],
-      actions: []
+      text: `### ${primary.title}\n\n${text}`,
+      sources: retrievedChunks.map(c => ({ title: c.title, category: c.category })),
+      actions
     };
   }
 
-  // 3. GENERAL KNOWLEDGE / DEFAULT (If unrelated, formal error message; otherwise direct platform guidance)
-  if (intentType === 'UNRELATED' || !isQueryDomainRelated(q)) {
-    return {
-      text: isTelugu ? FORMAL_UNRELATED_ERROR_TE : FORMAL_UNRELATED_ERROR_EN,
-      sources: [],
-      actions: []
-    };
-  }
-
+  // 5. Default notice when Gemini API key is missing
   return {
-    text: `Regarding **"${q}"**: I'm here to help you with anything related to fresh farm produce, pricing, farmer operations, crop insurance, and orders on FarmDirect 2.0.\n\nExplore Features:\n• [Open Fresh Market](#customer)\n• [Farmer Harvest Portal](#farmer)\n• [RWBCIS Crop Insurance Scheme](#rwbcis)\n• [Live Order Tracking](#tracking)`,
+    text: isTelugu
+      ? `గమనిక: పూర్తి స్థాయి AI విశ్లేషణ కోసం Google Gemini API కీ అవసరం. దయచేసి \`backend/.env\` లో \`GEMINI_API_KEY\` ని కాన్ఫిగర్ చేయండి లేదా పైన ఉన్న ⚙️ సెట్టింగ్స్ లో కీని నమోదు చేయండి.`
+      : `### 🌾 FarmDirect 2.0 Knowledge Base\n\nFarmDirect 2.0 is an algorithmic agricultural supply chain connecting farmers directly to consumers and Kirana hubs across the Anakapalli–Pendurthi–Visakhapatnam corridor.\n\n> 💡 **Tip:** To enable real-time generative Q&A across any question, configure your **Google Gemini API Key** in \`backend/.env\` (\`GEMINI_API_KEY\`) or click the ⚙️ Settings icon in the header.`,
     sources: [],
-    actions: []
+    actions: [
+      { label: 'Fresh Market', hash: '#customer', view: 'customer' },
+      { label: 'Farmer Desk', hash: '#farmer', view: 'farmer' }
+    ]
   };
 }
 
 /**
  * Main RAG & Intelligence Assistant Processor
+ * Strictly uses Verified Grounding Context + Google Gemini 1.5 Flash
  */
 export async function queryRAGAssistant(query, userRole = null, isTelugu = false, options = {}) {
   const startTime = Date.now();
   const currentUser = options.currentUser || null;
 
-  // 1. STRICT PRIVACY & INJECTION FIREWALL (Pre-retrieval security gate)
+  // 1. STRICT PRIVACY & INJECTION FIREWALL
   const securityCheck = validateQuerySecurity(query, currentUser);
   if (!securityCheck.isPermitted) {
     recordQueryTelemetry({
@@ -554,33 +389,22 @@ export async function queryRAGAssistant(query, userRole = null, isTelugu = false
     };
   }
 
-  // 2. 3-TIER MEMORY & CONTEXTUAL QUERY REWRITING
+  // 2. CONTEXTUAL REWRITING & MEMORY
   const memory = getMemoryManager(currentUser?.id, userRole);
   const rewrittenQuery = rewriteContextualQuery(query, memory.sessionContext);
   const intent = classifyIntent(rewrittenQuery, memory.sessionContext);
+  const isTeluguQuery = isTelugu || /[\u0C00-\u0C7F]/.test(query);
 
   // Add user turn to conversation history
   memory.addTurn('user', query, { intent: intent.type });
 
-  // 3. GREETING HANDLER (Immediate clean text, zero links unless requested)
-  const isTeluguQuery = isTelugu || /[\u0C00-\u0C7F]/.test(query);
-  if (intent.type === 'GREETING') {
+  // 3. FAST-PATH: INSTANT GREETINGS
+  if (intent.type === 'GREETING' || /^(hi|hello|hey|namaste|namaskaram|vanakkam|good\s+(morning|afternoon|evening))\b/i.test(rewrittenQuery.trim())) {
     const greetingText = isTeluguQuery
-      ? `నమస్కారం! నేను స్ప్రౌట్ (Sprout). ఈ రోజు నేను మీకు ఎలా సహాయపడగలను?`
-      : `Hello! I'm Sprout. How can I help you today?`;
+      ? `నమస్కారం! నేను స్ప్రౌట్ (Sprout), ఫామ్‌డైరెక్ట్ 2.0 AI నాలెడ్జ్ అసిస్టెంట్. తాజా పంట ధరలు, ఆర్డర్లు, లేదా సేవల గురించి మీరు ఏమైనా అడగవచ్చు!`
+      : `Hello! I'm Sprout, your FarmDirect 2.0 AI knowledge assistant. Ask me anything about fresh produce, pricing, farmer payouts, crop insurance, or delivery tracking!`;
 
     memory.addTurn('assistant', greetingText);
-    recordQueryTelemetry({
-      query,
-      rewrittenQuery,
-      intent,
-      retrievedDocIds: [],
-      relevanceScore: 1.0,
-      latencyMs: Date.now() - startTime,
-      engine: 'Sprout-Greeting',
-      isSuccessful: true
-    });
-
     return {
       text: greetingText,
       sources: [],
@@ -589,279 +413,62 @@ export async function queryRAGAssistant(query, userRole = null, isTelugu = false
     };
   }
 
-  // 4. STRICT DOMAIN SCOPE GUARD: UNRELATED QUERY DETECTION (Pure text formal error)
-  if (intent.type === 'UNRELATED' || !isQueryDomainRelated(rewrittenQuery, memory.sessionContext)) {
-    const formalText = isTeluguQuery ? FORMAL_UNRELATED_ERROR_TE : FORMAL_UNRELATED_ERROR_EN;
-    memory.addTurn('assistant', formalText);
-
-    recordQueryTelemetry({
-      query,
-      rewrittenQuery,
-      intent: { type: 'UNRELATED' },
-      retrievedDocIds: [],
-      relevanceScore: 0,
-      latencyMs: Date.now() - startTime,
-      engine: 'Formal-Scope-Guard',
-      isSuccessful: true
-    });
-
-    return {
-      text: formalText,
-      sources: [],
-      actions: [],
-      engine: 'Formal-Scope-Guard'
-    };
+  // 4. RETRIEVAL LAYER: HYBRID DENSE + BM25 RAG CHUNKS + LIVE INVENTORY
+  const retrievedChunks = hybridRetrieveChunks(rewrittenQuery, { userRole, topK: 4 });
+  let liveProducts = [];
+  try {
+    const fetched = await getLiveProducts();
+    liveProducts = Array.isArray(fetched) ? fetched : [];
+  } catch (_) {
+    liveProducts = [];
   }
+  const matchingProducts = searchProducts(rewrittenQuery, liveProducts.length > 0 ? liveProducts : undefined);
 
-  // 5. INTENT ROUTER: STRUCTURED PRODUCT CATALOG & PRICES (Conceptual synthesis by default)
-  if (intent.type === 'PRODUCT_CATALOG' || intent.type === 'PRODUCT_COMPARISON' || intent.type === 'PRODUCT_DETAIL') {
-    memory.sessionContext.activeTopic = 'products';
-    const isExplicitTable = /table|tabular|raw dump|raw list|spreadsheet|markdown table/i.test(query);
+  // Build Grounded Context Document
+  const knowledgeContext = retrievedChunks.length > 0
+    ? retrievedChunks.map((c, i) => `[Source ${i + 1}: ${c.title}]\n${c.content}`).join('\n\n')
+    : `FarmDirect 2.0 is an algorithmic agricultural supply chain connecting Anakapalli and Pendurthi farmers directly to Visakhapatnam households and institutional kitchens. Core features: ±15% Algorithmic Price Collar (P_settle = max(0.85*P0, min(1.15*P0, P_mandi))), Restructured Weather Based Crop Insurance Scheme (RWBCIS with 1.5% farmer share), active solar-assisted cold-chain reefers (8-12°C), and zero-trust neighborhood Kirana micro-depots with 4-digit Dual-OTP pickup.`;
 
-    // A. Product Comparison / Cheapest
-    if (intent.type === 'PRODUCT_COMPARISON') {
-      const toolRes = await AI_TOOLS.get_cheapest_products.execute({ query, limit: 4, explicitTable: isExplicitTable });
-      const actions = [{ label: 'Browse Full Market', hash: '#customer', view: 'customer' }];
-      const linkedText = ensureFeatureLink(toolRes.formattedMarkdown, query, [{ category: 'products', action: actions[0] }]);
-      memory.addTurn('assistant', linkedText, { activeTopic: 'products' });
+  const inventoryContext = matchingProducts.length > 0
+    ? `\n\n=== MATCHING LIVE HARVEST INVENTORY ===\n` + matchingProducts.map(p => `- ${p.name}: ₹${p.pricePerKg}/${p.unit} (Market: ₹${p.marketPricePerKg}), Farmer: ${p.farmerName} from ${p.village}, Lab Certified: ${p.chemicalResidue}, Stock: ${p.stockKg} kg`).join('\n')
+    : `\n\n=== SAMPLE HARVEST CATALOG ===\n` + liveProducts.slice(0, 5).map(p => `- ${p.name}: ₹${p.pricePerKg}/${p.unit} (Market: ₹${p.marketPricePerKg}), Farmer: ${p.farmerName}`).join('\n');
 
-      recordQueryTelemetry({
-        query,
-        rewrittenQuery,
-        intent,
-        retrievedDocIds: ['products-cheapest'],
-        relevanceScore: 1.0,
-        latencyMs: Date.now() - startTime,
-        engine: 'Theoretical-Advisor'
-      });
+  const fullGroundedContext = sanitizeContextForPrompt(knowledgeContext + inventoryContext);
 
-      return {
-        text: linkedText,
-        sources: [{ title: 'Live Regional Harvest Inventory', category: 'products' }],
-        actions: userAskedForLink(query) ? actions : [],
-        engine: 'Theoretical-Advisor'
-      };
-    }
+  // 5. SYSTEM PROMPT FOR GOOGLE GEMINI 1.5 FLASH
+  const systemPrompt = `You are "Sprout", the official AI Knowledge & Operations Assistant for FarmDirect 2.0.
 
-    // B. Specific Product Detail
-    if (intent.type === 'PRODUCT_DETAIL') {
-      const toolRes = await AI_TOOLS.search_product.execute({ query: rewrittenQuery, explicitTable: isExplicitTable });
-      if (toolRes.success) {
-        const matched = toolRes.matches[0];
-        memory.sessionContext.activeProduct = matched.name;
-        const actions = [{ label: 'Buy in Market', hash: '#customer', view: 'customer' }];
-        const linkedText = ensureFeatureLink(toolRes.formattedMarkdown, query, [{ category: 'products', action: actions[0] }]);
-        memory.addTurn('assistant', linkedText, { activeProduct: matched.name });
+MISSION & TONE:
+You assist smallholder farmers, retail consumers, Kirana store merchants, and institutional kitchen buyers across the Anakapalli–Pendurthi–Visakhapatnam agricultural corridor in Andhra Pradesh.
+Provide clear, direct, and factually grounded answers.
 
-        recordQueryTelemetry({
-          query,
-          rewrittenQuery,
-          intent,
-          retrievedDocIds: [matched.id],
-          relevanceScore: 0.98,
-          latencyMs: Date.now() - startTime,
-          engine: 'Theoretical-Advisor'
-        });
-
-        return {
-          text: linkedText,
-          sources: [{ title: `Product: ${matched.name}`, category: 'products' }],
-          actions: userAskedForLink(query) ? actions : [],
-          engine: 'Theoretical-Advisor'
-        };
-      }
-    }
-
-    // C. Full Catalog Listing ("List the products", "What products do you have?")
-    const catalogRes = await AI_TOOLS.list_products.execute({ query, explicitTable: isExplicitTable });
-    const actions = [
-      { label: 'Open Fresh Market', hash: '#customer', view: 'customer' },
-      { label: 'Bulk 50kg+ Desk', hash: '#bulk', view: 'customer' }
-    ];
-    const linkedText = ensureFeatureLink(catalogRes.formattedMarkdown, query, [{ category: 'products', action: actions[0] }]);
-    memory.addTurn('assistant', linkedText, { activeTopic: 'products' });
-
-    recordQueryTelemetry({
-      query,
-      rewrittenQuery,
-      intent,
-      retrievedDocIds: ['catalog-full'],
-      relevanceScore: 1.0,
-      latencyMs: Date.now() - startTime,
-      engine: 'Theoretical-Advisor'
-    });
-
-    return {
-      text: linkedText,
-      sources: [{ title: 'FarmDirect 2.0 Fresh Produce Catalog', category: 'products' }],
-      actions: userAskedForLink(query) ? actions : [],
-      engine: 'Theoretical-Advisor'
-    };
-  }
-
-  // 6. INTENT ROUTER: AUTHENTICATED USER ORDER TRACKING
-  if (intent.type === 'ORDER_TRACKING') {
-    memory.sessionContext.activeTopic = 'tracking';
-    const orderIdMatch = rewrittenQuery.match(/([a-z0-9_-]+ord[a-z0-9_-]*|\bord-\d+\b|\bfd-ord-\d+\b)/i);
-    const extractedOrderId = orderIdMatch ? orderIdMatch[0].toUpperCase() : null;
-    const trackingRes = await AI_TOOLS.track_user_order.execute({ orderId: extractedOrderId, currentUser });
-
-    if (!trackingRes.success) {
-      const wantsLink = userAskedForLink(query);
-      const linkedText = wantsLink
-        ? `${trackingRes.message}\n\n[Sign In to Track](#login) • [Live Order Tracking](#tracking)`
-        : trackingRes.message;
-      return {
-        text: linkedText,
-        sources: [],
-        actions: wantsLink ? [{ label: 'Sign In to Track', hash: '#login', view: 'home' }] : [],
-        engine: 'Privacy-Firewall'
-      };
-    }
-
-    const actions = [{ label: 'Open Tracking Dashboard', hash: '#tracking', view: 'customer' }];
-    const linkedText = ensureFeatureLink(trackingRes.formattedMarkdown, query, [{ category: 'logistics', action: actions[0] }]);
-    memory.addTurn('assistant', linkedText, { activeTopic: 'tracking' });
-
-    return {
-      text: linkedText,
-      sources: [{ title: '3PL Cold-Chain Telemetry Feed', category: 'logistics' }],
-      actions: userAskedForLink(query) ? actions : [],
-      engine: 'Live-Order-Tracker'
-    };
-  }
-
-  // 5. INTENT ROUTER: GENERAL KNOWLEDGE (Agriculture & Farming scope only)
-  if (intent.type === 'GENERAL_KNOWLEDGE') {
-    if (!isQueryDomainRelated(rewrittenQuery, memory.sessionContext)) {
-      const formalText = isTeluguQuery ? FORMAL_UNRELATED_ERROR_TE : FORMAL_UNRELATED_ERROR_EN;
-      memory.addTurn('assistant', formalText);
-      return {
-        text: formalText,
-        sources: [],
-        actions: [
-          { label: 'Open Fresh Market', hash: '#customer', view: 'customer' },
-          { label: 'Farmer Harvest Portal', hash: '#farmer', view: 'farmer' }
-        ],
-        engine: 'Formal-Scope-Guard'
-      };
-    }
-
-    const generalSystemPrompt = `You are "Sprout", the official AI assistant for FarmDirect 2.0.
-
-OPERATING GUIDELINES:
-1. Provide helpful, concise, and direct answers according to the user's prompt.
-2. Ground your explanations strictly in agriculture, fresh produce, and FarmDirect 2.0 principles.
-3. If the query is unrelated to agriculture or FarmDirect, you must decline with:
-"${FORMAL_UNRELATED_ERROR_EN}"
-4. Feature links: include clean markdown links:
+GROUNDING & TRUTHFULNESS DIRECTIVES:
+1. Base your answer strictly on the verified FarmDirect knowledge base and live harvest inventory provided below.
+2. Answer the user's latest question directly and specifically:
+   - If the user asks about Kirana depots or merchants (e.g., "what does kirana depot users do"), focus strictly on Kirana Micro-Depots (neighborhood 800m walk nodes, Dual-OTP pickup handshake, crate return deposits, holding bay intake, handling commission). Do NOT explain what farmers or other roles do unless explicitly asked.
+   - If the user asks about farmers, focus strictly on farmers (dawn harvesting, blind yield logging, AP e-Crop verification, direct UPI settlement).
+   - If the user asks about consumers, focus strictly on consumers (fresh crate delivery, order tracking, ±15% price collar savings).
+3. For produce and price questions, cite exact figures from the context (e.g. ₹28/kg, farmer name, village, 0.00% chemical residue).
+4. For operational questions (e.g., ±15% price collar, RWBCIS 1.5% insurance, 8-12°C solar reefers, Kirana micro-depot dual-OTP), explain the mechanics accurately from the context.
+5. For general agricultural inquiries (farming practices, organic soil, pests, nutrition), answer helpfully and connect to FarmDirect's zero-pesticide, dawn-harvest standards.
+6. If the user asks for links, include clean markdown links:
    - Fresh Market: [Open Fresh Market](#customer)
-   - Farmer Portal: [Farmer Harvest Portal](#farmer)
-   - RWBCIS: [RWBCIS Crop Insurance Scheme](#rwbcis)
-   - Tracking: [Live Order Tracking](#tracking)
-5. Language: ${isTeluguQuery ? 'Respond in natural Telugu language.' : 'Respond in English.'}`;
+   - Farmer Desk: [Farmer Harvest Portal](#farmer)
+   - RWBCIS Insurance: [RWBCIS Crop Insurance Scheme](#rwbcis)
+   - Order Tracking: [Live Order Tracking](#tracking)
+   - Kirana Depot: [Kirana Hub Portal](#kirana)
+   - Bulk Orders: [Bulk Procurement Desk](#bulk)
+7. Language: ${isTeluguQuery ? 'Respond in natural Telugu with clear formatting.' : 'Respond in clear English with clear formatting.'}
+8. Never hallucinate fake prices or policies. If something is unknown, state it honestly.
 
-    try {
-      const geminiRes = await generateGeminiResponse({
-        prompt: rewrittenQuery,
-        messages: memory.getOllamaMessages(4),
-        systemPrompt: generalSystemPrompt
-      });
+VERIFIED CONTEXT:
+${fullGroundedContext}`;
 
-      if (geminiRes && geminiRes.text) {
-        const linkedText = ensureFeatureLink(geminiRes.text, rewrittenQuery, []);
-        memory.addTurn('assistant', linkedText);
-        recordQueryTelemetry({
-          query,
-          rewrittenQuery,
-          intent,
-          retrievedDocIds: [],
-          relevanceScore: 0.90,
-          latencyMs: Date.now() - startTime,
-          engine: `Gemini (${geminiRes.model})`
-        });
-
-        return {
-          text: linkedText,
-          sources: [{ title: 'Gemini Knowledge Base', category: 'general' }],
-          actions: [],
-          engine: `Gemini (${geminiRes.model})`
-        };
-      }
-    } catch (e) {
-      console.warn('Gemini general knowledge query fallback:', e);
-    }
-
-    // Local conceptual fallback
-    const localKnowledgeResult = synthesizeLocalRAGResponse(rewrittenQuery, [], userRole, isTeluguQuery, intent);
-    const linkedLocalText = ensureFeatureLink(localKnowledgeResult.text, rewrittenQuery, []);
-    memory.addTurn('assistant', linkedLocalText);
-    return {
-      ...localKnowledgeResult,
-      text: linkedLocalText,
-      engine: 'Sprout-Knowledge-Engine'
-    };
-  }
-
-  // 6. INTENT ROUTER: PLATFORM KNOWLEDGE VIA HYBRID DENSE + BM25 RRF RAG
-  const retrievedChunks = hybridRetrieveChunks(rewrittenQuery, { userRole, topK: 3 });
-
-  // Update session context with matched domain
-  if (retrievedChunks.length > 0) {
-    const cat = retrievedChunks[0].category;
-    if (cat === 'schemes') memory.sessionContext.activeTopic = 'insurance';
-    if (cat === 'pricing') memory.sessionContext.activeTopic = 'price-collar';
-    if (cat === 'logistics') memory.sessionContext.activeTopic = 'tracking';
-  }
-
-  const contextText = retrievedChunks.length > 0
-    ? sanitizeContextForPrompt(retrievedChunks.map((c, i) => `[Source ${i + 1}: ${c.title}]\n${c.content}`).join('\n\n'))
-    : `General agricultural supply chain platform connecting farmers directly to retail customers and institutional buyers across the Anakapalli–Pendurthi–Visakhapatnam corridor. Features: RWBCIS 1.5% farmer share weather insurance, ±15% Price Collar formula (P_settle = max(0.85*P0, min(1.15*P0, P_mandi))), live IoT Reefer cold chain (8-12°C), Kirana Hub Dual-OTP pickup (FD-4821), and instant UPI payouts within 6-8 seconds.`;
-
-  const actionList = [];
-  const actionSet = new Set();
-  for (const chunk of retrievedChunks) {
-    if (chunk.action && !actionSet.has(chunk.action.label)) {
-      actionSet.add(chunk.action.label);
-      actionList.push(chunk.action);
-    }
-  }
-
-  if (actionList.length === 0) {
-    actionList.push(
-      { label: 'RWBCIS Crop Insurance', hash: '#rwbcis', view: 'farmer' },
-      { label: 'Live Reefer Tracking', hash: '#tracking', view: 'customer' },
-      { label: '±15% Price Collar Formula', hash: '#farmer', view: 'farmer' }
-    );
-  }
-
-  const systemPrompt = `You are "Sprout", the official AI assistant for FarmDirect 2.0.
-
-OPERATING GUIDELINES:
-1. CONCISE & PROMPT-ACCURATE: Answer directly according to the user's prompt without unnecessary essays or boilerplate text.
-2. STRICT DOMAIN SCOPE: You are exclusively the assistant for FarmDirect 2.0, fresh agricultural produce, farmer operations, mandi pricing, cold-chain delivery, and platform features. If the user asks ANY question unrelated to this scope (e.g. general programming, movies, celebrity trivia, politics, sports, non-agricultural science), you MUST decline and output ONLY the formal error message:
-"${FORMAL_UNRELATED_ERROR_EN}"
-3. STRICT LINKS POLICY: Provide feature links or buttons ONLY when the user explicitly asks for a link, URL, portal, page, or navigation. If the user does not ask for a link, provide ONLY a clear text answer without any links or markdown brackets.
-   - When asked for links:
-     - Customer market / Buy produce: [Open Fresh Market](#customer)
-     - Farmer portal / Sell / UPI: [Farmer Harvest Portal](#farmer)
-     - RWBCIS Weather Crop Insurance: [RWBCIS Crop Insurance Scheme](#rwbcis)
-     - Reefer tracking / Delivery: [Live Order Tracking](#tracking)
-     - Kirana hubs: [Kirana Hub Portal](#kirana)
-     - Bulk procurement: [Bulk Procurement Desk](#bulk)
-     - Sign in / Register: [Sign In / Register](#login)
-4. TONE: Professional, formal, clear, and helpful.
-5. RAG GROUNDING: Ground answers in the verified FarmDirect knowledge base provided below.
-6. LANGUAGE: ${isTeluguQuery ? 'Respond in natural Telugu with clear formatting.' : 'Respond in English with clear formatting.'}
-
-Verified Knowledge Context:
-${contextText}`;
-
-  // Execute Gemini Generation with Multi-Turn History
+  // 6. DISPATCH TO GOOGLE GEMINI (via Backend Proxy or Direct Key)
   try {
     const geminiResult = await generateGeminiResponse({
       prompt: rewrittenQuery,
-      messages: memory.getOllamaMessages(6),
+      messages: memory.getConversationMessages(4),
       systemPrompt: systemPrompt
     });
 
@@ -874,7 +481,7 @@ ${contextText}`;
         rewrittenQuery,
         intent,
         retrievedDocIds: retrievedChunks.map(c => c.id),
-        relevanceScore: retrievedChunks[0]?.fusedScore || 0.9,
+        relevanceScore: retrievedChunks[0]?.fusedScore || 0.95,
         latencyMs: Date.now() - startTime,
         engine: `Gemini (${geminiResult.model})`
       });
@@ -882,16 +489,16 @@ ${contextText}`;
       return {
         text: linkedText,
         sources: retrievedChunks.map(c => ({ title: c.title, category: c.category })),
-        actions: userAskedForLink(query) ? actionList : [],
+        actions: userAskedForLink(query) ? (retrievedChunks[0]?.action ? [retrievedChunks[0].action] : []) : [],
         engine: `Gemini (${geminiResult.model})`
       };
     }
   } catch (geminiErr) {
-    console.warn('Gemini generation unavailable, using grounded local synthesis:', geminiErr);
+    console.warn('Gemini proxy error:', geminiErr);
   }
 
-  // 7. DETERMINISTIC LOCAL FALLBACK (100% reliable offline/online)
-  const localResult = synthesizeLocalRAGResponse(rewrittenQuery, retrievedChunks, userRole, isTelugu, intent);
+  // 7. DETERMINISTIC LOCAL FALLBACK (When Gemini API key is missing or offline)
+  const localResult = synthesizeLocalRAGResponse(rewrittenQuery, retrievedChunks, userRole, isTeluguQuery, intent);
   const linkedLocalText = ensureFeatureLink(localResult.text, rewrittenQuery, retrievedChunks);
   memory.addTurn('assistant', linkedLocalText);
 
@@ -902,13 +509,13 @@ ${contextText}`;
     retrievedDocIds: retrievedChunks.map(c => c.id),
     relevanceScore: retrievedChunks[0]?.fusedScore || 0.8,
     latencyMs: Date.now() - startTime,
-    engine: 'Sprout-Engine'
+    engine: 'RAG-Local-Fallback'
   });
 
   return {
     ...localResult,
     text: linkedLocalText,
     actions: userAskedForLink(query) ? (localResult.actions || []) : [],
-    engine: 'Sprout-Engine'
+    engine: 'RAG-Local-Fallback'
   };
 }

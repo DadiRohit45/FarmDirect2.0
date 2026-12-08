@@ -39,7 +39,9 @@ media/
 backend/media/
 .pytest_cache/
 
-# Editor directories and files
+# Local backup & generated source dump
+.local_backup/
+FarmDirect_Actual_Source_Code.txt
 .vscode/*
 !.vscode/extensions.json
 .idea

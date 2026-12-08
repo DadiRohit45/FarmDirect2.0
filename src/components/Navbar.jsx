@@ -22,7 +22,7 @@ export default function Navbar({ onOpenAuth, currentUser, onSignOut, onOpenDatab
       case 'farmer':
         return 'Farmer Hub';
       case 'kirana':
-        return 'Kirana Depot';
+        return 'Kirana Shop';
       case 'anchor':
       case 'bulk':
       case 'consumer':
@@ -104,9 +104,21 @@ export default function Navbar({ onOpenAuth, currentUser, onSignOut, onOpenDatab
                       <p className="text-[11px] text-[#78947F] font-mono truncate">
                         {currentUser.email}
                       </p>
-                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] uppercase font-bold bg-[#185844]/15 text-[#185844] border border-[#78947F]/30">
-                        Role: {currentUser.role}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        <span className="inline-block px-1.5 py-0.5 rounded text-[9px] uppercase font-bold bg-[#185844]/15 text-[#185844] border border-[#78947F]/30">
+                          Role: {currentUser.role}
+                        </span>
+                        {(currentUser.farmerId || currentUser.detail?.match(/Farmer ID:\s*([^\s|]+)/i)?.[1]) && (
+                          <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-[#185844]/10 text-[#185844] border border-[#185844]/20">
+                            ID: {currentUser.farmerId || currentUser.detail?.match(/Farmer ID:\s*([^\s|]+)/i)?.[1]}
+                          </span>
+                        )}
+                        {(currentUser.shopLicenseId || currentUser.detail?.match(/Shop Lic(?:ence)?:\s*([^\s|]+)/i)?.[1]) && (
+                          <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-[#B08A4F]/20 text-[#B08A4F] border border-[#B08A4F]/30">
+                            Lic: {currentUser.shopLicenseId || currentUser.detail?.match(/Shop Lic(?:ence)?:\s*([^\s|]+)/i)?.[1]}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Quick navigation to user's respected portal or Admin Panel */}

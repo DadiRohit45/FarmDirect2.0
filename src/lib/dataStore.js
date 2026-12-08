@@ -357,7 +357,7 @@ export function formatProductCatalogConceptual(products = cachedProducts, option
   }
 
   // 3. General Full Catalog Listing
-  let text = `Here are today's fresh sunrise-harvested vegetables:\n`;
+  let text = `Today's Fresh Agro-Cluster Harvest Portfolio:\n`;
   for (const p of products.slice(0, 8)) {
     text += `• **${p.name}:** ₹${p.pricePerKg}/${p.unit} (Mandi: ₹${p.marketPricePerKg})\n`;
   }

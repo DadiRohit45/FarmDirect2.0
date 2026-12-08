@@ -37,12 +37,14 @@ import {
   Activity,
   CheckCheck,
   Eye,
-  ShieldAlert
+  ShieldAlert,
+  Pencil,
+  Save
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { dbFetchFarmers, dbFetchOrders } from '../lib/supabaseClient';
+import { dbFetchFarmers, dbFetchOrders, dbCreateProduct, dbUpdateOrderStatus, dbUpdateProfile } from '../lib/supabaseClient';
 
-export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackToHome }) {
+export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackToHome, onUpdateUser }) {
   const [activeTab, setActiveTab] = useState(() => {
     if (window.location.hash === '#farmer-tracking') return 'tracking';
     if (window.location.hash === '#rwbcis' || window.location.hash === '#farmer-services') return 'services';
@@ -76,107 +78,89 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
   const [rwbcisAcreage, setRwbcisAcreage] = useState(2);
   const [rwbcisCrop, setRwbcisCrop] = useState('Hybrid Tomato (S-12)');
   const [rwbcisMandal, setRwbcisMandal] = useState('Kasimkota AWS Station (#AP-MET-14)');
-  const [enrolledRwbcisPolicies, setEnrolledRwbcisPolicies] = useState([
-    {
-      policyId: 'RWBCIS-AP-2026-9812',
-      crop: 'Hybrid Tomato (S-12)',
-      acreage: 2,
-      sumInsured: 44000,
-      farmerPremium: 660, // 1.5%
-      govtSubsidy: 43340, // 98.5%
-      awsStation: 'Kasimkota AWS (#AP-MET-14)',
-      period: 'Kharif/Rabi 2026-27',
-      status: 'Active Policy Covered',
-      triggerParameters: 'Rainfall Deficit (>45%) or Heat Wave (>38°C for 3 consecutive days)',
-      claimStatus: 'Nominal Weather (Zero Deficit)'
-    }
-  ]);
+  const [enrolledRwbcisPolicies, setEnrolledRwbcisPolicies] = useState([]);
 
   // =========================================================================
   // FARMER LIVE DISPATCH & ORDER TRACKING STATE
   // =========================================================================
   const [dispatchFilter, setDispatchFilter] = useState('all');
-  const [farmerDispatches, setFarmerDispatches] = useState([
-    {
-      dispatchId: 'DSP-AP-801',
-      matchId: 'MATCH-801',
-      buyerName: 'Novotel Varun Beach Vizag',
-      buyerType: 'Institutional Anchor Kitchen',
-      crop: 'Hybrid Tomato (S-12)',
-      quantityKg: 200,
-      cratesCount: 8,
-      collarPrice: 28,
-      escrowLocked: 5600,
-      carrier: 'Porter Electric Reefer Van',
-      driverName: 'Suresh Maddala (+91 98480 33441)',
-      vehicleNumber: 'AP-31-TV-8821',
-      cargoTemp: '10.4°C (Nominal 8-12°C)',
-      status: 'In Transit',
-      dispatchedAt: 'Today 05:45 AM',
-      estArrival: '06:30 AM (In 15 mins)',
-      currentStep: 4,
-      steps: [
-        { title: 'Safe Contract Accepted & Escrow Funded', time: '05:00 AM', done: true },
-        { title: 'QR Bags Weighed & Tamper Sealed (Gross: 26.2kg/crate)', time: '05:30 AM', done: true },
-        { title: 'Farmgate 3PL Reefer Pickup Handshake', time: '05:45 AM', done: true },
-        { title: 'Cold-Chain Line-Haul Transit (Anandapuram Agro-Corridor)', time: '06:00 AM', done: true, active: true },
-        { title: 'Dock Receiving Bay Weighbridge & Tamper Scan', time: 'Est. 06:30 AM', done: false },
-        { title: 'Instant UPI Escrow Payout to Farmer Account', time: 'Pending Scan', done: false }
-      ]
-    },
-    {
-      dispatchId: 'DSP-AP-802',
-      matchId: 'MATCH-802',
-      buyerName: 'MVP Colony Kirana Cluster Hub #1',
-      buyerType: 'Hyperlocal Micro-Depot',
-      crop: 'Hybrid Tomato (S-12)',
-      quantityKg: 150,
-      cratesCount: 6,
-      collarPrice: 27,
-      escrowLocked: 4050,
-      carrier: 'Porter 3PL Reefer',
-      driverName: 'Raju (+91 94401 22990)',
-      vehicleNumber: 'AP-31-TE-1042',
-      cargoTemp: '9.8°C',
-      status: 'Delivered',
-      dispatchedAt: 'Today 05:15 AM',
-      estArrival: '06:05 AM',
-      currentStep: 6,
-      upiRef: 'UPI/2026/AP/98124098',
-      payoutSpeed: 'Settled in 6.2 seconds after hub scan',
-      steps: [
-        { title: 'Safe Contract Accepted & Escrow Funded', time: '04:45 AM', done: true },
-        { title: 'QR Bags Weighed & Tamper Sealed', time: '05:00 AM', done: true },
-        { title: 'Farmgate 3PL Reefer Pickup Handshake', time: '05:15 AM', done: true },
-        { title: 'Cold-Chain Line-Haul Transit', time: '05:45 AM', done: true },
-        { title: 'Hub Receiving Bay Weighbridge & Tamper Scan', time: '06:05 AM', done: true },
-        { title: 'Instant UPI Escrow Payout Released (+₹4,050.00)', time: '06:05:06 AM', done: true }
-      ]
-    }
-  ]);
-  const [bookedServices, setBookedServices] = useState([
-    {
-      id: 'SRV-AG-101',
-      title: 'Farmgate 3PL Reefer Pickup Truck',
-      scheduledDate: 'Tomorrow 05:00 AM',
-      partner: 'Porter Cold-Chain Fleet (AP-31-TV-8821)',
-      status: 'Confirmed & En Route'
-    },
-    {
-      id: 'SRV-AG-102',
-      title: 'Soil N-P-K & Carbon Profiling Drive',
-      scheduledDate: 'Oct 24, 2026',
-      partner: 'Rythu Bharosa Kendra (Kasimkota Node)',
-      status: 'Sample Pickup Scheduled'
-    }
-  ]);
+  const [farmerDispatches, setFarmerDispatches] = useState([]);
+  const [bookedServices, setBookedServices] = useState([]);
 
-  // Farmer Details State
-  const farmerName = currentUser?.name || 'Ramesh Naidu';
-  const farmerVillage = currentUser?.detail || 'Kasimkota, Anandapuram Mandal (Visakhapatnam)';
+  // Farmer Details State & Profile Editing
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState(currentUser?.name || 'Farmer');
+  const [profilePhone, setProfilePhone] = useState(currentUser?.phone || '');
+  const [profileVillage, setProfileVillage] = useState(currentUser?.detail?.split('|')[0]?.trim() || currentUser?.detail || 'Anakapalli Agro-Corridor');
+  const [profileFarmerId, setProfileFarmerId] = useState(
+    currentUser?.farmerId || currentUser?.detail?.match(/Farmer ID:\s*([^\s|]+)/i)?.[1] || 'AP-FAR-88412'
+  );
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileSaveSuccess, setProfileSaveSuccess] = useState(false);
+
+  useEffect(() => {
+    if (currentUser) {
+      setProfileName(currentUser.name || 'Farmer');
+      setProfilePhone(currentUser.phone || '');
+      setProfileVillage(currentUser.detail?.split('|')[0]?.trim() || currentUser.detail || 'Anakapalli Agro-Corridor');
+      setProfileFarmerId(
+        currentUser.farmerId || currentUser.detail?.match(/Farmer ID:\s*([^\s|]+)/i)?.[1] || 'AP-FAR-88412'
+      );
+    }
+  }, [currentUser]);
+
+  const handleSaveProfile = async (e) => {
+    if (e) e.preventDefault();
+    if (!profileName.trim()) return;
+
+    setIsSavingProfile(true);
+    const combinedDetail = `${profileVillage.trim()} | Farmer ID: ${profileFarmerId.trim()}`;
+
+    if (currentUser?.email) {
+      try {
+        await dbUpdateProfile({
+          email: currentUser.email,
+          fullName: profileName.trim(),
+          phone: profilePhone.trim(),
+          detail: combinedDetail,
+          farmerId: profileFarmerId.trim()
+        });
+      } catch (err) {
+        console.warn('Profile database sync notice:', err);
+      }
+    }
+
+    const updatedUser = {
+      ...(currentUser || {}),
+      name: profileName.trim(),
+      phone: profilePhone.trim(),
+      detail: combinedDetail,
+      farmerId: profileFarmerId.trim()
+    };
+
+    if (onUpdateUser) {
+      onUpdateUser(updatedUser);
+    } else {
+      localStorage.setItem('farmdirect_user', JSON.stringify(updatedUser));
+    }
+
+    setIsSavingProfile(false);
+    setProfileSaveSuccess(true);
+    try {
+      confetti({ particleCount: 50, spread: 60 });
+    } catch (_) {}
+    setTimeout(() => {
+      setProfileSaveSuccess(false);
+      setIsEditingProfile(false);
+    }, 1200);
+  };
+
+  const farmerName = profileName || currentUser?.name || (currentUser ? 'Farmer' : 'Guest Producer');
+  const farmerVillage = profileVillage || currentUser?.detail || 'Anakapalli Agro-Corridor';
 
   // 1. Blind Yield Input Form State (PDF: "Blind yield input, no browsing")
   const [cropName, setCropName] = useState('Hybrid Tomato (S-12)');
+  const [cropInputMode, setCropInputMode] = useState('dropdown'); // 'dropdown' | 'text'
   const [harvestQuantity, setHarvestQuantity] = useState(350);
   const [acreage, setAcreage] = useState(2);
   const [harvestDate, setHarvestDate] = useState('Tomorrow Dawn (5:30 AM)');
@@ -184,98 +168,14 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
   const [isListening, setIsListening] = useState(false);
   const [harvestLoggedSuccess, setHarvestLoggedSuccess] = useState(false);
 
-  // 2. Active Safe Contracts & Directed Matches State (PDF: "Directed dispatch, price collar and escrow")
-  const [matches, setMatches] = useState([
-    {
-      id: 'MATCH-801',
-      buyerName: 'Novotel Varun Beach Vizag',
-      buyerType: 'Institutional Anchor',
-      crop: 'Hybrid Tomato (S-12)',
-      quantityKg: 200,
-      agreedPrice: 28,
-      mandiBenchmark: 18,
-      matchScore: 96,
-      distanceKm: 18,
-      timeRemainingMinutes: 84,
-      status: 'pending', // 'pending' | 'accepted' | 'dispatched'
-      contractType: 'Safe Contract (Floor Protected)'
-    },
-    {
-      id: 'MATCH-802',
-      buyerName: 'MVP Colony Kirana Cluster Hub #1',
-      buyerType: 'Micro-Depot Network',
-      crop: 'Hybrid Tomato (S-12)',
-      quantityKg: 150,
-      agreedPrice: 27,
-      mandiBenchmark: 18,
-      matchScore: 92,
-      distanceKm: 12,
-      timeRemainingMinutes: 45,
-      status: 'pending',
-      contractType: 'Safe Contract (Floor Protected)'
-    }
-  ]);
+  // 2. Active Safe Contracts & Directed Matches State
+  const [matches, setMatches] = useState([]);
 
-  // 3. QR Produce Bags State (PDF: "QR-labelled bags eliminate weight disputes")
-  const [qrBags, setQrBags] = useState([
-    {
-      bagId: 'BAG-FD-901',
-      crop: 'Hybrid Tomato (S-12)',
-      netWeightKg: 25.0,
-      tareWeightKg: 1.2,
-      grossWeightKg: 26.2,
-      packTime: 'Today, 05:45 AM',
-      tamperSeal: 'SEAL-AP-9941',
-      status: 'Verified at Farmgate',
-      qrCodeString: 'FD:BAG:901:RAMESH:TOMATO:25KG:SEAL9941'
-    },
-    {
-      bagId: 'BAG-FD-902',
-      crop: 'Hybrid Tomato (S-12)',
-      netWeightKg: 25.0,
-      tareWeightKg: 1.2,
-      grossWeightKg: 26.2,
-      packTime: 'Today, 05:50 AM',
-      tamperSeal: 'SEAL-AP-9942',
-      status: 'Verified at Farmgate',
-      qrCodeString: 'FD:BAG:902:RAMESH:TOMATO:25KG:SEAL9942'
-    },
-    {
-      bagId: 'BAG-FD-903',
-      crop: 'Hybrid Tomato (S-12)',
-      netWeightKg: 25.0,
-      tareWeightKg: 1.2,
-      grossWeightKg: 26.2,
-      packTime: 'Today, 05:55 AM',
-      tamperSeal: 'SEAL-AP-9943',
-      status: 'In Transit via 3PL',
-      qrCodeString: 'FD:BAG:903:RAMESH:TOMATO:25KG:SEAL9943'
-    }
-  ]);
+  // 3. QR Produce Bags State
+  const [qrBags, setQrBags] = useState([]);
 
-  // 4. Instant Payouts & Escrow Ledger State (PDF: "Quick payment feels safe, instant payout")
-  const [payouts, setPayouts] = useState([
-    {
-      payoutId: 'PAY-FD-3312',
-      date: 'Yesterday',
-      crop: 'Fresh Palak & Okra',
-      quantityKg: 180,
-      amount: 4860,
-      upiRef: 'UPI/39201948102/SBI',
-      status: 'Credited to Bank',
-      speed: 'Instant (12s after Kirana OTP)'
-    },
-    {
-      payoutId: 'PAY-FD-3290',
-      date: '3 Days Ago',
-      crop: 'Hybrid Tomato (Crate Batch A)',
-      quantityKg: 300,
-      amount: 8400,
-      upiRef: 'UPI/39109482104/SBI',
-      status: 'Credited to Bank',
-      speed: 'Instant (8s after Hub Handshake)'
-    }
-  ]);
+  // 4. Instant Payouts & Escrow Ledger State
+  const [payouts, setPayouts] = useState([]);
 
   // Voice Input Simulator (Telugu / English)
   const handleVoiceInput = () => {
@@ -290,9 +190,88 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
     }, 1500);
   };
 
+  // Load real orders from Supabase on mount
+  useEffect(() => {
+    async function loadOrders() {
+      try {
+        const farmerIdentifier = currentUser?.farmerId || currentUser?.id;
+        if (!farmerIdentifier) {
+          setFarmerDispatches([]);
+          return;
+        }
+        const ords = await dbFetchOrders({ role: 'farmer' });
+        const farmerSpecificOrders = (ords || []).filter(o => 
+          (o.farmer_id && o.farmer_id === farmerIdentifier) || 
+          (o.farmer_name && currentUser?.name && o.farmer_name.toLowerCase() === currentUser.name.toLowerCase())
+        );
+
+        if (farmerSpecificOrders.length > 0) {
+          const liveDispatches = farmerSpecificOrders.map((o) => ({
+            dispatchId: o.id.startsWith('ORD-') ? o.id : ('ORD-' + o.id.slice(0, 8).toUpperCase()),
+            matchId: `ORD-${o.id.slice(0, 6)}`,
+            buyerName: o.buyer_name || 'Direct Buyer',
+            buyerType: o.role === 'bulk' ? 'Institutional Anchor Kitchen' : 'Hyperlocal Micro-Depot',
+            crop: o.crop_name,
+            quantityKg: Number(o.quantity_kg) || 20,
+            cratesCount: Math.max(1, Math.ceil((Number(o.quantity_kg) || 20) / 25)),
+            collarPrice: o.total_price ? Math.round(Number(o.total_price) / (Number(o.quantity_kg) || 1)) : 28,
+            escrowLocked: Number(o.total_price) || 560,
+            carrier: 'Porter Electric Reefer Van',
+            driverName: 'Porter Fleet (+91 98480 33441)',
+            vehicleNumber: 'AP-31-TV-8821',
+            cargoTemp: '10.2°C (Nominal 8-12°C)',
+            status: o.status === 'delivered' ? 'Delivered' : (o.status === 'dispatched' ? 'In Transit' : 'Pending Harvest'),
+            dispatchedAt: o.created_at ? new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today 05:45 AM',
+            estArrival: '06:30 AM',
+            currentStep: o.status === 'delivered' ? 6 : (o.status === 'dispatched' ? 4 : 2),
+            rawOrderId: o.id,
+            steps: [
+              { title: 'Safe Contract Accepted & Escrow Funded', time: '05:00 AM', done: true },
+              { title: 'QR Bags Weighed & Tamper Sealed', time: '05:30 AM', done: o.status === 'dispatched' || o.status === 'delivered', active: o.status === 'pending' },
+              { title: 'Farmgate 3PL Reefer Pickup Handshake', time: '05:45 AM', done: o.status === 'dispatched' || o.status === 'delivered', active: o.status === 'pending' },
+              { title: 'Cold-Chain Line-Haul Transit (Active)', time: '06:00 AM', done: o.status === 'dispatched' || o.status === 'delivered', active: o.status === 'dispatched' },
+              { title: 'Dock Receiving Bay Weighbridge & Tamper Scan', time: '06:30 AM', done: o.status === 'delivered', active: o.status === 'dispatched' },
+              { title: 'Instant UPI Escrow Payout to Farmer Account', time: o.status === 'delivered' ? 'Settled' : 'Pending Scan', done: o.status === 'delivered' }
+            ]
+          }));
+          setFarmerDispatches(liveDispatches);
+        } else {
+          setFarmerDispatches([]);
+        }
+      } catch (_) {
+        setFarmerDispatches([]);
+      }
+    }
+    loadOrders();
+  }, [currentUser]);
+
   // Submit Blind Yield Harvest Log
-  const handleLogHarvest = (e) => {
+  const handleLogHarvest = async (e) => {
     e.preventDefault();
+
+    // Persist harvest crop to Supabase products table
+    try {
+      const inferredCategory = cropName.includes('Tomato') ? 'Tomato' :
+        cropName.includes('Palak') || cropName.includes('Spinach') ? 'Leafy Greens' :
+        cropName.includes('Brinjal') ? 'Brinjal' :
+        cropName.includes('Chili') ? 'Chili' :
+        cropName.includes('Okra') || cropName.includes('Bhendi') ? 'Okra' : 'Fresh Produce';
+
+      await dbCreateProduct({
+        name: cropName,
+        category: inferredCategory,
+        pricePerKg: floorPrice,
+        marketPricePerKg: Math.round(floorPrice * 1.35),
+        stockKg: harvestQuantity,
+        farmerName: farmerName,
+        village: currentUser?.detail || 'Kasimkota, Anakapalli',
+        unit: 'kg',
+        harvestTime: 'Harvested today at dawn',
+        eCropVerified: true
+      });
+    } catch (err) {
+      console.warn('dbCreateProduct notice:', err);
+    }
     const newMatch = {
       id: 'MATCH-' + Math.floor(810 + Math.random() * 90),
       buyerName: 'Andhra University Dining Mess',
@@ -416,12 +395,12 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
       <div className="bg-[#FAF6EF] border-b border-[#78947F]/25 px-4 sm:px-6">
         <div className="max-w-7xl mx-auto flex items-center space-x-1 sm:space-x-2 overflow-x-auto py-2.5">
           {[
-            { id: 'harvest', label: isTelugu ? 'పంట నమోదు (Blind Yield Input)' : 'Log Harvest (Blind Yield)', icon: Plus },
-            { id: 'matches', label: isTelugu ? 'డైరెక్టెడ్ మ్యాచ్‌లు (Safe Contracts)' : 'Safe Contracts & Matches', count: matches.filter(m => m.status === 'pending').length, icon: ShieldCheck },
-            { id: 'tracking', label: isTelugu ? 'ఆర్డర్ & డిస్పాచ్ ట్రాకింగ్' : 'Order & Dispatch Tracking', count: farmerDispatches.filter(d => d.status === 'In Transit').length, icon: Truck },
-            { id: 'qrbags', label: isTelugu ? 'క్యూఆర్ బస్తాలు (QR Produce Bags)' : 'QR Produce Bags', icon: QrCode },
-            { id: 'payouts', label: isTelugu ? 'యూపీఐ చెల్లింపులు (Instant Payouts)' : 'UPI Escrow & Payouts', icon: DollarSign },
-            { id: 'services', label: isTelugu ? 'రైతు సేవలు (Agri Services)' : 'Farmer Support & Services', icon: Wrench, count: bookedServices.length }
+            { id: 'harvest', label: isTelugu ? 'పంట వివరాలు (Harvesting Details)' : 'Harvesting Details', icon: Plus },
+            { id: 'matches', label: isTelugu ? 'ఆర్డర్లు (Orders)' : 'Orders', count: matches.filter(m => m.status === 'pending').length, icon: ShieldCheck },
+            { id: 'tracking', label: isTelugu ? 'ఆర్డర్ ట్రాకింగ్ (Order Tracking)' : 'Order Tracking', count: farmerDispatches.filter(d => d.status === 'In Transit').length, icon: Truck },
+            { id: 'qrbags', label: isTelugu ? 'క్యూఆర్ ప్యాకేజీలు (QR Packages)' : 'QR Packages', icon: QrCode },
+            { id: 'payouts', label: isTelugu ? 'చెల్లింపులు (Payments)' : 'Payments', icon: DollarSign },
+            { id: 'services', label: isTelugu ? 'రైతు మద్దతు (Farmer Support)' : 'Farmer Support', icon: Wrench, count: bookedServices.length }
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -459,21 +438,6 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
         {activeTab === 'harvest' && (
           <div className="max-w-3xl mx-auto space-y-6">
             
-            {/* Quick Context Card */}
-            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-500/25 flex items-start gap-3">
-              <Zap className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              <div className="text-xs text-emerald-900 dark:text-emerald-200 space-y-0.5">
-                <p className="font-bold">
-                  {isTelugu ? 'సరళమైన పంట నమోదు - బ్రౌజింగ్ అవసరం లేదు' : 'Simple Blind Yield Input — No browsing required'}
-                </p>
-                <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
-                  {isTelugu 
-                    ? 'మీ పంట మరియు పరిమాణం నమోదు చేయండి. వ్యవస్థ స్వయంచాలకంగా సరైన కొనుగోలుదారులను కనుగొంటుంది మరియు కనీస ధరను రక్షిస్తుంది.'
-                    : 'Enter your available crop and harvest quantity. FarmDirect matches your yield with institutional buyers and kirana hubs with guaranteed price collars.'}
-                </p>
-              </div>
-            </div>
-
             {/* Harvest Entry Form */}
             <form onSubmit={handleLogHarvest} className="p-6 rounded-3xl bg-white dark:bg-[#101C15] border border-slate-200 dark:border-emerald-500/20 shadow-sm space-y-5">
               
@@ -502,22 +466,75 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
               {/* Crop Selector */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                    {isTelugu ? 'పంట పేరు (Crop Variety)' : 'Crop Name / Variety'}
-                  </label>
-                  <select
-                    value={cropName}
-                    onChange={(e) => setCropName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-50 dark:bg-black/30 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                  >
-                    <option value="Hybrid Tomato (S-12)">Hybrid Tomato (S-12) - తమాటా</option>
-                    <option value="Tender Bhendi (Ladyfinger)">Tender Bhendi (Ladyfinger) - బెండకాయ</option>
-                    <option value="Purple Round Brinjal (Vankaya)">Purple Round Brinjal (Vankaya) - వంకాయ</option>
-                    <option value="Organic Palak (Spinach)">Organic Palak (Spinach) - పాలకూర</option>
-                    <option value="Fresh G4 Green Chilies">Fresh G4 Green Chilies - పచ్చిమిర్చి</option>
-                    <option value="Native Red Onions">Native Red Onions - ఉల్లిపాయ</option>
-                    <option value="Hill Potatoes">Hill Potatoes - బంగాళాదుంప</option>
-                  </select>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {isTelugu ? 'పంట పేరు (Crop Variety)' : 'Crop Name / Variety'}
+                    </label>
+                    {/* Tab Switcher: Dropdown vs Text */}
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCropInputMode('dropdown');
+                          const standardCrops = [
+                            'Hybrid Tomato (S-12)',
+                            'Tender Bhendi (Ladyfinger)',
+                            'Purple Round Brinjal (Vankaya)',
+                            'Organic Palak (Spinach)',
+                            'Fresh G4 Green Chilies',
+                            'Native Red Onions',
+                            'Hill Potatoes'
+                          ];
+                          if (!standardCrops.includes(cropName)) {
+                            setCropName('Hybrid Tomato (S-12)');
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                          cropInputMode === 'dropdown'
+                            ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {isTelugu ? 'జాబితా' : 'Dropdown List'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCropInputMode('text')}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                          cropInputMode === 'text'
+                            ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {isTelugu ? 'టెక్స్ట్' : 'Text Input'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {cropInputMode === 'dropdown' ? (
+                    <select
+                      value={cropName}
+                      onChange={(e) => setCropName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-50 dark:bg-black/30 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 cursor-pointer"
+                    >
+                      <option value="Hybrid Tomato (S-12)">Hybrid Tomato (S-12) - తమాటా</option>
+                      <option value="Tender Bhendi (Ladyfinger)">Tender Bhendi (Ladyfinger) - బెండకాయ</option>
+                      <option value="Purple Round Brinjal (Vankaya)">Purple Round Brinjal (Vankaya) - వంకాయ</option>
+                      <option value="Organic Palak (Spinach)">Organic Palak (Spinach) - పాలకూర</option>
+                      <option value="Fresh G4 Green Chilies">Fresh G4 Green Chilies - పచ్చిమిర్చి</option>
+                      <option value="Native Red Onions">Native Red Onions - ఉల్లిపాయ</option>
+                      <option value="Hill Potatoes">Hill Potatoes - బంగాళాదుంప</option>
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={cropName}
+                      onChange={(e) => setCropName(e.target.value)}
+                      placeholder={isTelugu ? 'పంట పేరును టైప్ చేయండి (ఉదా: Hybrid Tomato)...' : 'Type crop name / variety (e.g. Hybrid Tomato)...'}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-50 dark:bg-black/30 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                      required
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -580,7 +597,7 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                    <span>{isTelugu ? 'రక్షిత కనీస ధర (Safe Contract Minimum Price)' : 'Safe Contract Minimum Floor (₹/kg)'}</span>
+                    <span>{isTelugu ? 'ధర (Price ₹/kg)' : 'Price (₹/kg)'}</span>
                   </span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
                     ₹{floorPrice}/kg
@@ -615,7 +632,7 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                 className="w-full py-3.5 px-4 rounded-xl font-bold text-xs tracking-wider uppercase text-white bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-900/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>{isTelugu ? 'పంట నమోదు చేసి కొనుగోలుదారులను కనుగొనండి' : 'Log Harvest & Match Institutional Buyers'}</span>
+                <span>{isTelugu ? 'సమర్పించండి' : 'Submit'}</span>
               </button>
 
             </form>
@@ -641,6 +658,19 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
               </span>
             </div>
 
+            {matches.length === 0 ? (
+              <div className="p-12 text-center rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                <ShieldCheck className="w-12 h-12 text-[#78947F]/50 mx-auto mb-3" />
+                <h4 className="text-base font-bold text-[#102F27]">
+                  {isTelugu ? 'సేఫ్ కాంట్రాక్ట్ మ్యాచ్‌లు లేవు' : 'No Active Safe Contracts'}
+                </h4>
+                <p className="text-xs text-[#78947F] mt-1 max-w-md mx-auto">
+                  {isTelugu 
+                    ? 'మీ పంటను నమోదు చేయడానికి "పంట నమోదు" ట్యాబ్‌ని ఉపయోగించండి. ఆటోమేటిక్ కొనుగోలుదారు మ్యాచ్‌లు ఇక్కడ కనిపిస్తాయి.' 
+                    : 'Log your morning harvest using the Blind Yield form. Automated institutional and Kirana buyer matches will appear here.'}
+                </p>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {matches.map((m) => (
                 <div
@@ -727,6 +757,7 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -735,41 +766,6 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
             ========================================================================= */}
         {activeTab === 'tracking' && (
           <div className="space-y-6">
-            
-            {/* Header Banner */}
-            <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-emerald-800 via-teal-900 to-slate-900 text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-amber-950 uppercase tracking-wide">
-                  {isTelugu ? 'రియల్-టైమ్ డిస్పాచ్ ట్రాకింగ్' : 'Cold-Chain Logistics & Escrow Tracking'}
-                </span>
-                <h2 className="text-lg sm:text-xl font-black mt-1">
-                  {isTelugu ? 'రవాణా వాహన ట్రాకింగ్ & యూపీఐ చెల్లింపు విడుదల' : 'Live Reefer Van Telemetry & Escrow Payout Tracking'}
-                </h2>
-                <p className="text-xs text-emerald-100/90 mt-1 max-w-2xl">
-                  {isTelugu 
-                    ? 'మీ పంట పొలం నుండి కొనుగోలుదారుని హబ్ వరకు ఉష్ణోగ్రత నియంత్రణ, డ్రైవర్ లొకేషన్ మరియు వేబ్రిడ్జ్ స్కాన్ తర్వాత తక్షణ యూపీఐ చెల్లింపులను ఇక్కడ చూడవచ్చు.'
-                    : 'Monitor 3PL solar reefer cold-chain transit temperatures, live driver GPS coordinates, dock weighbridge scans, and instant UPI escrow disbursement within seconds of intake.'}
-                </p>
-              </div>
-
-              {/* Status Stats Pill */}
-              <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/20 flex items-center gap-4 shrink-0">
-                <div className="text-center">
-                  <span className="text-[10px] font-mono text-emerald-200 uppercase block">Active Transit</span>
-                  <span className="text-base font-black text-amber-300 font-mono">1 Reefer</span>
-                </div>
-                <div className="w-px h-8 bg-white/20"></div>
-                <div className="text-center">
-                  <span className="text-[10px] font-mono text-emerald-200 uppercase block">In Escrow</span>
-                  <span className="text-base font-black text-white font-mono">₹5,600</span>
-                </div>
-                <div className="w-px h-8 bg-white/20"></div>
-                <div className="text-center">
-                  <span className="text-[10px] font-mono text-emerald-200 uppercase block">Cargo Temp</span>
-                  <span className="text-base font-black text-emerald-300 font-mono">10.4°C</span>
-                </div>
-              </div>
-            </div>
 
             {/* Filter Chips Bar */}
             <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -784,8 +780,8 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                     onClick={() => setDispatchFilter(filter.id)}
                     className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       dispatchFilter === filter.id
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'bg-white dark:bg-[#101C15] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50'
+                        ? 'bg-[#185844] text-[#F2EBDD] shadow-sm'
+                        : 'bg-[#FAF6EF] text-[#102F27]/70 border border-[#78947F]/30 hover:bg-[#F2EBDD]'
                     }`}
                   >
                     {filter.label}
@@ -800,9 +796,29 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
 
             {/* Dispatch Cards */}
             <div className="space-y-5">
-              {farmerDispatches
+              {farmerDispatches.length === 0 ? (
+                <div className="p-12 text-center rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                  <Truck className="w-12 h-12 text-[#78947F]/50 mx-auto mb-3" />
+                  <h4 className="text-base font-bold text-[#102F27]">
+                    {isTelugu ? 'ప్రస్తుతం డిస్పాచ్‌లు లేవు' : 'No Dispatches In Transit'}
+                  </h4>
+                  <p className="text-xs text-[#78947F] mt-1 max-w-md mx-auto">
+                    {isTelugu
+                      ? 'కొనుగోలుదారులు మీ పంట ఆఫర్‌లను ఆమోదించినప్పుడు, కోల్డ్-చైన్ రవాణా వివరాలు ఇక్కడ ప్రత్యక్షంగా కనిపిస్తాయి.'
+                      : 'When buyers accept your safe contracts, line-haul cold chain dispatches will appear here automatically.'}
+                  </p>
+                </div>
+              ) : farmerDispatches
                 .filter(d => dispatchFilter === 'all' ? true : dispatchFilter === 'in_transit' ? d.status === 'In Transit' : d.status === 'Delivered')
-                .map(dispatch => (
+                .length === 0 ? (
+                <div className="p-8 text-center rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                  <Truck className="w-10 h-10 text-[#78947F]/50 mx-auto mb-2" />
+                  <p className="text-sm font-bold text-[#102F27]">No dispatches match the selected filter</p>
+                </div>
+              ) : (
+                farmerDispatches
+                  .filter(d => dispatchFilter === 'all' ? true : dispatchFilter === 'in_transit' ? d.status === 'In Transit' : d.status === 'Delivered')
+                  .map(dispatch => (
                   <div
                     key={dispatch.dispatchId}
                     className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-[#101C15] border border-slate-200 dark:border-emerald-500/20 shadow-sm space-y-5 hover:border-emerald-500/40 transition-all"
@@ -951,6 +967,23 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
 
                     {/* Action Buttons */}
                     <div className="flex items-center justify-end gap-2 pt-1">
+                      {dispatch.status === 'Pending Harvest' && (
+                        <button
+                          onClick={async () => {
+                            if (dispatch.rawOrderId) {
+                              await dbUpdateOrderStatus(dispatch.rawOrderId, 'dispatched');
+                              setFarmerDispatches(prev => prev.map(d => d.rawOrderId === dispatch.rawOrderId ? { ...d, status: 'In Transit', currentStep: 4 } : d));
+                              setServiceToast(`Order ${dispatch.dispatchId} dispatched to 3PL Reefer Fleet successfully.`);
+                              try { confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } }); } catch (_) {}
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#185844] hover:bg-[#102F27] text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          <span>Dispatch Crate to 3PL Reefer</span>
+                        </button>
+                      )}
+
                       <button
                         onClick={() => {
                           setServiceToast(`IoT Telemetry Check: Sensor reading nominal 10.4°C on reefer ${dispatch.vehicleNumber}. Producing no heat shock.`);
@@ -975,7 +1008,8 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                     </div>
 
                   </div>
-                ))}
+                ))
+              )}
             </div>
 
           </div>
@@ -1004,6 +1038,19 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
               </button>
             </div>
 
+            {qrBags.length === 0 ? (
+              <div className="p-12 text-center rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                <QrCode className="w-12 h-12 text-[#78947F]/50 mx-auto mb-3" />
+                <h4 className="text-base font-bold text-[#102F27]">
+                  {isTelugu ? 'క్యూఆర్ బస్తాలు లేవు' : 'No Produce Bags Tagged'}
+                </h4>
+                <p className="text-xs text-[#78947F] mt-1 max-w-md mx-auto">
+                  {isTelugu
+                    ? 'మీరు మీ పంటను నమోదు చేసినప్పుడు, డిజిటల్ క్యూఆర్ బస్తాలు మరియు ట్యాంపర్ సీల్స్ ఇక్కడ ఉత్పత్తి చేయబడతాయి.'
+                    : 'When you log a morning harvest, calibrated QR produce bags and digital tamper seals will be generated here.'}
+                </p>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {qrBags.map((bag) => (
                 <div
@@ -1053,6 +1100,7 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -1066,17 +1114,23 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 rounded-2xl bg-white dark:bg-[#101C15] border border-slate-200 dark:border-emerald-500/20 shadow-sm">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Realized Payouts</span>
-                <p className="font-mono text-2xl font-black text-slate-900 dark:text-white mt-1">₹13,260</p>
+                <p className="font-mono text-2xl font-black text-slate-900 dark:text-white mt-1">
+                  ₹{payouts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0).toLocaleString('en-IN')}
+                </p>
                 <span className="text-[10px] text-emerald-600 font-semibold">100% On-time bank credit via UPI</span>
               </div>
               <div className="p-4 rounded-2xl bg-white dark:bg-[#101C15] border border-slate-200 dark:border-emerald-500/20 shadow-sm">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Active in Escrow</span>
-                <p className="font-mono text-2xl font-black text-amber-600 mt-1">₹9,650</p>
+                <p className="font-mono text-2xl font-black text-amber-600 mt-1">
+                  ₹{farmerDispatches.filter(d => d.status === 'In Transit' || d.status === 'Pending Harvest').reduce((sum, d) => sum + (Number(d.escrowLocked) || 0), 0).toLocaleString('en-IN')}
+                </p>
                 <span className="text-[10px] text-slate-400">Releases upon Kirana depot handshake</span>
               </div>
               <div className="p-4 rounded-2xl bg-white dark:bg-[#101C15] border border-slate-200 dark:border-emerald-500/20 shadow-sm">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Income Premium vs Mandi</span>
-                <p className="font-mono text-2xl font-black text-emerald-600 mt-1">+18.4%</p>
+                <p className="font-mono text-2xl font-black text-emerald-600 mt-1">
+                  {payouts.length > 0 ? '+15.0%' : '0.0%'}
+                </p>
                 <span className="text-[10px] text-slate-400">Exceeds pilot target (+15%)</span>
               </div>
             </div>
@@ -1088,7 +1142,12 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
               </h4>
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {payouts.map((pay) => (
+                {payouts.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#78947F]">
+                    {isTelugu ? 'ఇప్పటివరకు చెల్లింపులు లేవు. పికప్ స్కాన్ తర్వాత యూపీఐ చెల్లింపులు ఇక్కడ కనిపిస్తాయి.' : 'No settled payouts yet. Instant UPI escrow settlements will appear here upon Kirana hub receiving handshake.'}
+                  </div>
+                ) : (
+                  payouts.map((pay) => (
                   <div key={pay.payoutId} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                     <div>
                       <div className="flex items-center gap-2">
@@ -1109,7 +1168,7 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                       </span>
                     </div>
                   </div>
-                ))}
+                )))}
               </div>
             </div>
 
@@ -1247,7 +1306,12 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                 </div>
 
                 <div className="space-y-2">
-                  {enrolledRwbcisPolicies.map(policy => (
+                  {enrolledRwbcisPolicies.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-300">
+                      No active crop insurance policies enrolled. Click "Enroll Acreage in RWBCIS" to calculate subsidized premium.
+                    </div>
+                  ) : (
+                    enrolledRwbcisPolicies.map(policy => (
                     <div 
                       key={policy.policyId}
                       className="p-3.5 rounded-xl bg-white/5 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
@@ -1277,7 +1341,7 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                         </div>
                       </div>
                     </div>
-                  ))}
+                  )))}
                 </div>
               </div>
 
@@ -1296,7 +1360,14 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {bookedServices.map(srv => (
+                {bookedServices.length === 0 ? (
+                  <div className="p-8 text-center rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 text-xs text-[#78947F] col-span-2">
+                    <Wrench className="w-8 h-8 text-[#78947F]/50 mx-auto mb-2" />
+                    <p className="font-bold text-[#102F27]">{isTelugu ? 'బుక్ చేసిన సేవలు లేవు' : 'No Active Agri Services Booked'}</p>
+                    <p className="mt-1">{isTelugu ? 'కోల్డ్ స్టోరేజ్ లేదా లాజిస్టిక్స్ బుక్ చేయడానికి క్రింది సేవలను ఉపయోగించండి.' : 'Book refrigerated logistics, soil testing, or micro-cold storage from the options below.'}</p>
+                  </div>
+                ) : (
+                bookedServices.map(srv => (
                   <div key={srv.id} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-2">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -1312,7 +1383,7 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
                     </div>
                     <span className="text-[10px] font-mono text-slate-400">{srv.id}</span>
                   </div>
-                ))}
+                )))}
               </div>
             </div>
 
@@ -1858,66 +1929,187 @@ export default function FarmerPage({ currentUser, onSignOut, onOpenAuth, onBackT
       {profileModalOpen && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
-          onClick={() => setProfileModalOpen(false)}
+          onClick={() => {
+            setProfileModalOpen(false);
+            setIsEditingProfile(false);
+          }}
         >
           <div 
             className="w-full max-w-sm bg-white dark:bg-[#101C15] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-emerald-500/30 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Farmer Profile</h3>
-              <button onClick={() => setProfileModalOpen(false)} className="text-slate-400 hover:text-slate-600">✕</button>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-bold text-base">
-                {farmerName.charAt(0)}
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Farmer Profile</h3>
+                {profileSaveSuccess && (
+                  <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                    <Check className="w-3 h-3" /> Updated!
+                  </span>
+                )}
               </div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{farmerName}</h4>
-                <p className="text-xs text-slate-500 truncate max-w-[190px]">{farmerVillage}</p>
-                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] uppercase font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                  Role: Verified Farmer Supplier
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-400">e-Crop Land Registry:</span>
-                <span className="font-bold text-emerald-600">AP-AGRI-99214-VERIFIED</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Trust Tier:</span>
-                <span className="font-semibold text-slate-700 dark:text-slate-200">Tier A+ (98.4%)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Assigned Cluster:</span>
-                <span className="font-semibold text-slate-700 dark:text-slate-200">Anakapalli North Sector #2</span>
-              </div>
-            </div>
-
-            {currentUser ? (
-              <button
+              <button 
                 onClick={() => {
                   setProfileModalOpen(false);
-                  onSignOut();
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 flex items-center justify-center gap-2 cursor-pointer"
+                  setIsEditingProfile(false);
+                }} 
+                className="text-slate-400 hover:text-slate-600"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
+                ✕
               </button>
+            </div>
+
+            {/* View Mode */}
+            {!isEditingProfile ? (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
+                    {farmerName.charAt(0)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">{farmerName}</h4>
+                    <p className="text-xs text-slate-500 truncate">{farmerVillage}</p>
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] uppercase font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      Role: Verified Farmer Supplier
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Farmer ID / Passbook:</span>
+                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                      {profileFarmerId}
+                    </span>
+                  </div>
+                  {profilePhone && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-400">Mobile Phone:</span>
+                      <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{profilePhone}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Trust Tier:</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">Tier A+ (98.4%)</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Assigned Cluster:</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">Anakapalli North Sector #2</span>
+                  </div>
+                </div>
+
+                <div className="pt-1 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(true)}
+                    className="w-full py-2 px-3 rounded-xl text-xs font-bold text-[#185844] bg-[#185844]/10 hover:bg-[#185844]/20 border border-[#185844]/30 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Profile Details</span>
+                  </button>
+
+                  {!currentUser && (
+                    <button
+                      onClick={() => {
+                        setProfileModalOpen(false);
+                        onOpenAuth('login');
+                      }}
+                      className="w-full py-2 px-4 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 cursor-pointer shadow-sm transition-colors"
+                    >
+                      Sign In to Save Account
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => {
+                      setProfileModalOpen(false);
+                      if (onSignOut) {
+                        onSignOut();
+                      } else if (onBackToHome) {
+                        onBackToHome();
+                      }
+                    }}
+                    className="w-full py-2 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/40 border border-rose-200 dark:border-rose-900/50 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Log Out / Sign Out</span>
+                  </button>
+                </div>
+              </>
             ) : (
-              <button
-                onClick={() => {
-                  setProfileModalOpen(false);
-                  onOpenAuth('login');
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 cursor-pointer"
-              >
-                Sign In to Save Account
-              </button>
+              /* Edit Mode */
+              <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Farmer Full Name
+                  </label>
+                  <input
+                    type="text"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Farmer ID / e-Crop Passbook Number
+                  </label>
+                  <input
+                    type="text"
+                    value={profileFarmerId}
+                    onChange={(e) => setProfileFarmerId(e.target.value)}
+                    placeholder="e.g. AP-FAR-88412 or RB-VZ-99214"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Farmland Village & Mandal
+                  </label>
+                  <input
+                    type="text"
+                    value={profileVillage}
+                    onChange={(e) => setProfileVillage(e.target.value)}
+                    placeholder="e.g. Anandapuram Mandal, Visakhapatnam"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Mobile Phone (UPI Payout Linked)
+                  </label>
+                  <input
+                    type="tel"
+                    value={profilePhone}
+                    onChange={(e) => setProfilePhone(e.target.value)}
+                    placeholder="+91 98480 12345"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="submit"
+                    disabled={isSavingProfile}
+                    className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isSavingProfile ? 'Saving...' : 'Save Changes'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(false)}
+                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         </div>

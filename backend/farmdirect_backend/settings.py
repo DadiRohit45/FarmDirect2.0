@@ -7,27 +7,36 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env
 load_dotenv(BASE_DIR / '.env')
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
-# Safe local fallback when in explicit development mode only
-if not SECRET_KEY:
-    if os.getenv('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes'):
-        SECRET_KEY = 'django-insecure-dev-only-local-secret-key-change-in-prod'
-    else:
-        raise ValueError("DJANGO_SECRET_KEY environment variable must be set in production!")
-
-# SECURITY WARNING: don't run with debug turned on in production!
+# Default DEBUG to False unless explicitly set to True
 DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() in ('true', '1', 'yes')
 
-ALLOWED_HOSTS = [h.strip() for h in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,.onrender.com').split(',') if h.strip()]
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = 'django-insecure-dev-only-local-secret-key-change-in-prod-minimum-50-chars'
+    else:
+        raise ValueError("CRITICAL: DJANGO_SECRET_KEY environment variable must be set in production!")
 
-# CORS & CSRF Configuration
+raw_otp_secret = os.getenv('OTP_HMAC_SECRET')
+if not raw_otp_secret:
+    if DEBUG:
+        raw_otp_secret = 'dev-only-otp-hmac-sha256-key-local-environment-32bytes'
+    else:
+        raise ValueError("CRITICAL: OTP_HMAC_SECRET environment variable must be set in production!")
+
+OTP_HMAC_SECRET = raw_otp_secret.encode('utf-8')
+
+# Strict Host and CORS Configuration
+raw_allowed_hosts = os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,.onrender.com' if DEBUG else '')
+if not raw_allowed_hosts and not DEBUG:
+    raise ValueError("CRITICAL: DJANGO_ALLOWED_HOSTS must be explicitly defined in production.")
+ALLOWED_HOSTS = [h.strip() for h in raw_allowed_hosts.split(',') if h.strip()]
+
 CORS_ALLOWED_ORIGINS = [
     origin.strip() for origin in os.getenv(
         'DJANGO_CORS_ALLOWED_ORIGINS',
@@ -42,9 +51,7 @@ CSRF_TRUSTED_ORIGINS = [
     ).split(',') if origin.strip()
 ]
 
-
 # Application definition
-
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -52,11 +59,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    # FarmDirect 2.0 API Application
     'api.apps.ApiConfig',
 ]
 
-# Check for WhiteNoise availability for production static assets
 try:
     import whitenoise
     _HAS_WHITENOISE = True
@@ -64,7 +69,6 @@ except ImportError:
     _HAS_WHITENOISE = False
 
 MIDDLEWARE = [
-    # Custom CORS middleware with support for environment-driven allowed origins
     'api.middleware.CORSMiddleware',
     'django.middleware.security.SecurityMiddleware',
 ]
@@ -100,12 +104,6 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'farmdirect_backend.wsgi.application'
 
-
-# Database Configuration
-# Primary Application Database: Supabase (PostgreSQL) via Supabase Client Service
-# Django Internal/ORM Database:
-# - Production: Uses DATABASE_URL if provided (e.g. Render PostgreSQL or Supabase direct connection)
-# - Development: Uses local SQLite fallback (backend/db.sqlite3)
 DATABASE_URL = os.getenv('DATABASE_URL')
 if DATABASE_URL:
     try:
@@ -132,8 +130,6 @@ else:
         }
     }
 
-
-# Cache Configuration for Rate Limiting and Session Acceleration
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
@@ -141,63 +137,43 @@ CACHES = {
     }
 }
 
+# Production Security Headers & SSL Settings
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+X_FRAME_OPTIONS = 'DENY'
+SECURE_CONTENT_TYPE_NOSNIFF = True
 
-# Production HTTPS, Cookie, and Security Headers
 if not DEBUG:
-    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_SSL_REDIRECT = os.getenv('DJANGO_SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1', 'yes')
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_CONTENT_TYPE_NOSNIFF = True
-    X_FRAME_OPTIONS = 'DENY'
     SECURE_HSTS_SECONDS = int(os.getenv('DJANGO_SECURE_HSTS_SECONDS', '31536000'))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
+# Supabase Cloud Configuration (No hardcoded secrets)
+SUPABASE_URL = os.getenv('SUPABASE_URL', 'https://dqvuxqcpvkjmnslxnvrp.supabase.co').rstrip('/')
+SUPABASE_KEY = os.getenv('SUPABASE_KEY', '')
+SUPABASE_SERVICE_ROLE_KEY = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '')
 
-# Supabase Cloud Configuration
-SUPABASE_URL = os.getenv('SUPABASE_URL', 'https://dqvuxqcpvkjmnslxnvrp.supabase.co')
-SUPABASE_KEY = os.getenv('SUPABASE_KEY', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRxdnV4cWNwdmtqbW5zbHhudnJwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI0NzY0NzQsImV4cCI6MjEwODA1MjQ3NH0.NNd6IqKvs7SRTWZ4wauPaKcXcpuWdYSEh8GqiT_mToE')
-
-
-
-# Password validation
 AUTH_PASSWORD_VALIDATORS = [
-    {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
-    },
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
-
-# Internationalization
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'Asia/Kolkata'
 USE_I18N = True
 USE_TZ = True
 
-
-# Static files (CSS, JavaScript, Images)
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 if _HAS_WHITENOISE:
     STORAGES = {
-        'default': {
-            'BACKEND': 'django.core.files.storage.FileSystemStorage',
-        },
-        'staticfiles': {
-            'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
-        },
+        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+        'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
     }
 
-# Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

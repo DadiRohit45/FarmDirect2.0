@@ -10,7 +10,7 @@ import {
   Store, 
   Package, 
   LogIn, 
-  ArrowUpRight 
+  ArrowUpRight
 } from 'lucide-react';
 import { queryRAGAssistant } from '../lib/ragEngine';
 
@@ -339,7 +339,7 @@ export default function AIAssistantChatbot({ currentUser, onNavigate, onOpenAuth
       id: 'welcome',
       sender: 'bot',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      text: "Hi! How can I help you today?"
+      text: "Hello! I am Sprout, your FarmDirect 2.0 AI knowledge assistant powered by Google Gemini and live corridor data. Ask me anything about fresh produce, pricing, farmer payouts, crop insurance, or delivery tracking!"
     }
   ];
 
@@ -425,17 +425,17 @@ export default function AIAssistantChatbot({ currentUser, onNavigate, onOpenAuth
       {isOpen && !isMinimized && (
         <div className="w-[92vw] sm:w-[420px] h-[560px] max-h-[85vh] flex flex-col bg-[#FAF6EF] border border-[#78947F]/40 rounded-2xl shadow-2xl overflow-hidden animate-fadeIn backdrop-blur-xl relative">
           
-          {/* Plain Header: Just "Sprout" and minimize/close */}
+          {/* Header: Sprout RAG Assistant */}
           <div className="px-4 py-3.5 bg-gradient-to-r from-[#102F27] via-[#185844] to-[#102F27] text-[#F2EBDD] flex items-center justify-between border-b border-[#78947F]/30 select-none">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center">
                 <Sprout className="w-5 h-5 text-emerald-300" />
               </div>
               <div>
-                <h3 className="text-sm font-bold tracking-tight text-[#F2EBDD]">Sprout</h3>
+                <h3 className="text-sm font-bold tracking-tight text-[#F2EBDD]">Sprout RAG</h3>
                 <p className="text-[10px] text-[#78947F] flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  AI Assistant
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  <span className="text-slate-300">Verified Agri-Corridor Knowledge</span>
                 </p>
               </div>
             </div>

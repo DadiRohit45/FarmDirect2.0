@@ -29,35 +29,90 @@ import {
   FileText,
   CheckCheck,
   Headphones,
-  RefreshCw
+  RefreshCw,
+  Pencil,
+  Save
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { dbFetchOrders, dbUpdateOrderStatus, dbVerifyOrderOtp, dbUpdateProfile } from '../lib/supabaseClient';
 
-export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBackToHome }) {
+export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBackToHome, onUpdateUser }) {
   const [activeTab, setActiveTab] = useState('pickup'); // 'pickup' | 'intake' | 'inventory' | 'commission' | 'services'
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [serviceToast, setServiceToast] = useState('');
   const [activeHubServiceModal, setActiveHubServiceModal] = useState(null);
-  const [bookedHubServices, setBookedHubServices] = useState([
-    {
-      id: 'HUB-SRV-201',
-      title: 'Digital Weighbridge & Bluetooth Scale Recalibration',
-      status: 'Technician Assigned',
-      scheduled: 'Today, 02:30 PM',
-      ref: 'Essae-Teraoka Service Eng #Vizag-04'
-    },
-    {
-      id: 'HUB-SRV-202',
-      title: 'Deep-Chill Condenser Sanitization & Filter Flush',
-      status: 'Completed',
-      scheduled: 'Yesterday',
-      ref: 'Voltas Agri-Coldcare'
-    }
-  ]);
+  const [bookedHubServices, setBookedHubServices] = useState([]);
 
-  // Shop / Hub Details
-  const hubName = currentUser?.name || 'Sri Lakshmi Kirana Store';
-  const hubWard = currentUser?.detail || 'Sector 4, MVP Colony (Visakhapatnam - 530017)';
+  // Shop / Hub Details & Profile Edit State
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState(currentUser?.name || 'Kirana Partner');
+  const [profilePhone, setProfilePhone] = useState(currentUser?.phone || '');
+  const [profileWard, setProfileWard] = useState(currentUser?.detail?.split('|')[0]?.trim() || currentUser?.detail || 'MVP Colony Ward');
+  const [profileShopLicenseId, setProfileShopLicenseId] = useState(
+    currentUser?.shopLicenseId || currentUser?.detail?.match(/Shop Lic(?:ence)?:\s*([^\s|]+)/i)?.[1] || 'AP-VZG-DEPOT-4821-LIC'
+  );
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileSaveSuccess, setProfileSaveSuccess] = useState(false);
+
+  useEffect(() => {
+    if (currentUser) {
+      setProfileName(currentUser.name || 'Kirana Partner');
+      setProfilePhone(currentUser.phone || '');
+      setProfileWard(currentUser.detail?.split('|')[0]?.trim() || currentUser.detail || 'MVP Colony Ward');
+      setProfileShopLicenseId(
+        currentUser.shopLicenseId || currentUser.detail?.match(/Shop Lic(?:ence)?:\s*([^\s|]+)/i)?.[1] || 'AP-VZG-DEPOT-4821-LIC'
+      );
+    }
+  }, [currentUser]);
+
+  const handleSaveProfile = async (e) => {
+    if (e) e.preventDefault();
+    if (!profileName.trim()) return;
+
+    setIsSavingProfile(true);
+    const combinedDetail = `${profileWard.trim()} | Shop Lic: ${profileShopLicenseId.trim()}`;
+
+    if (currentUser?.email) {
+      try {
+        await dbUpdateProfile({
+          email: currentUser.email,
+          fullName: profileName.trim(),
+          phone: profilePhone.trim(),
+          detail: combinedDetail,
+          shopLicenseId: profileShopLicenseId.trim()
+        });
+      } catch (err) {
+        console.warn('Kirana profile sync notice:', err);
+      }
+    }
+
+    const updatedUser = {
+      ...(currentUser || {}),
+      name: profileName.trim(),
+      phone: profilePhone.trim(),
+      detail: combinedDetail,
+      shopLicenseId: profileShopLicenseId.trim()
+    };
+
+    if (onUpdateUser) {
+      onUpdateUser(updatedUser);
+    } else {
+      localStorage.setItem('farmdirect_user', JSON.stringify(updatedUser));
+    }
+
+    setIsSavingProfile(false);
+    setProfileSaveSuccess(true);
+    try {
+      confetti({ particleCount: 50, spread: 60 });
+    } catch (_) {}
+    setTimeout(() => {
+      setProfileSaveSuccess(false);
+      setIsEditingProfile(false);
+    }, 1200);
+  };
+
+  const hubName = profileName || currentUser?.name || (currentUser ? 'Kirana Partner' : 'Kirana Hub Depot');
+  const hubWard = profileWard || currentUser?.detail || (currentUser?.phone ? `Terminal: ${currentUser.phone}` : 'Ward Micro-Depot');
 
   // 1. Dual-OTP Customer Pickup Handshake State (PDF: "Dual-OTP escrow", "There are too many OTP steps -> simplified")
   const [otpInput, setOtpInput] = useState('');
@@ -65,93 +120,97 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
   const [pickupError, setPickupError] = useState('');
 
   // Active Crates / Orders held in depot
-  const [heldCrates, setHeldCrates] = useState([
-    {
-      orderId: 'ORD-8941',
-      customerName: 'Ananya Rao',
-      customerPhone: '+91 98480 54321',
-      crop: 'Hybrid Vine Tomato (S-12)',
-      quantityKg: 6,
-      pickupOtp: 'FD-4821',
-      shelfSlot: 'Bay A-1',
-      arrivalTime: 'Today 06:15 AM',
-      status: 'Ready for Pickup', // 'Ready for Pickup' | 'Released'
-      paidVia: 'UPI Prepaid Escrow',
-      tamperSeal: 'SEAL-AP-9941'
-    },
-    {
-      orderId: 'ORD-8942',
-      customerName: 'K. Venkatesh',
-      customerPhone: '+91 94401 22334',
-      crop: 'Tender Green Bhendi',
-      quantityKg: 4,
-      pickupOtp: 'FD-7193',
-      shelfSlot: 'Bay A-2',
-      arrivalTime: 'Today 06:20 AM',
-      status: 'Ready for Pickup',
-      paidVia: 'UPI Prepaid Escrow',
-      tamperSeal: 'SEAL-AP-9942'
-    },
-    {
-      orderId: 'ORD-8943',
-      customerName: 'S. Sunitha',
-      customerPhone: '+91 98852 99881',
-      crop: 'Fresh Palak (Spinach) & Chilies',
-      quantityKg: 5,
-      pickupOtp: 'FD-3310',
-      shelfSlot: 'Bay B-1',
-      arrivalTime: 'Today 06:30 AM',
-      status: 'Released',
-      paidVia: 'UPI Prepaid Escrow',
-      tamperSeal: 'SEAL-AP-9938'
-    }
-  ]);
+  const [heldCrates, setHeldCrates] = useState([]);
 
   // 2. Morning Intake QR Scan State (PDF: "QR-labelled bags + nearby pickup hubs")
   const [intakeBagCode, setIntakeBagCode] = useState('');
   const [intakeSuccess, setIntakeSuccess] = useState(null);
-  const [incomingDeliveries, setIncomingDeliveries] = useState([
-    {
-      deliveryId: 'DEL-3PL-902',
-      driverName: 'Raju (Porter 3PL #AP31TE1042)',
-      originCluster: 'Kasimkota Agro-Hub, Anakapalli',
-      dispatchedAt: '05:15 AM',
-      cratesCount: 8,
-      status: 'Intake Completed',
-      verifiedWeightKg: 200.0
-    },
-    {
-      deliveryId: 'DEL-3PL-903',
-      driverName: 'Chiranjeevi (Porter 3PL #AP31TG8821)',
-      originCluster: 'Pendurthi Farm Valley',
-      dispatchedAt: '05:40 AM',
-      cratesCount: 6,
-      status: 'Awaiting Gate Scan',
-      verifiedWeightKg: 150.0
-    }
-  ]);
+  const [incomingDeliveries, setIncomingDeliveries] = useState([]);
 
   // 3. Commission & Hub Buffer State (PDF: "Hubs reaching the Rs 500 buffer", "Kirana owners accept 50/50 share")
-  const [bufferCurrent, setBufferCurrent] = useState(440); // Target Rs 500 buffer
-  const [totalCommissionEarned, setTotalCommissionEarned] = useState(3850);
-  const [cratesHandledThisMonth, setCratesHandledThisMonth] = useState(154);
+  const [bufferCurrent, setBufferCurrent] = useState(0); // Target Rs 500 buffer
+  const [totalCommissionEarned, setTotalCommissionEarned] = useState(0);
+  const [cratesHandledThisMonth, setCratesHandledThisMonth] = useState(0);
+
+  // Load real active orders from Supabase on mount
+  useEffect(() => {
+    async function loadHubOrders() {
+      try {
+        const ords = await dbFetchOrders();
+        if (ords && ords.length > 0) {
+          const liveCrates = ords.map((o, idx) => ({
+            orderId: o.id.startsWith('ORD-') ? o.id : ('ORD-' + o.id.slice(0, 8).toUpperCase()),
+            rawOrderId: o.id,
+            customerName: o.buyer_name || 'Valued Customer',
+            customerPhone: o.buyer_email || '+91 98480 12345',
+            crop: o.crop_name,
+            quantityKg: Number(o.quantity_kg) || 1,
+            pickupOtp: null,
+            shelfSlot: `Bay A-${(idx % 3) + 1}`,
+            arrivalTime: o.created_at ? new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today 06:15 AM',
+            status: o.status === 'delivered' ? 'Released' : (o.status === 'dispatched' ? 'Ready for Pickup' : 'Pending Inbound Dispatch'),
+            paidVia: 'UPI Prepaid Escrow',
+            tamperSeal: `SEAL-AP-${9940 + idx}`
+          }));
+          setHeldCrates(liveCrates);
+          const releasedCount = liveCrates.filter(c => c.status === 'Released').length;
+          setTotalCommissionEarned(releasedCount * 25);
+          setBufferCurrent(Math.min(500, releasedCount * 25));
+          setCratesHandledThisMonth(liveCrates.length);
+        } else {
+          setHeldCrates([]);
+          setTotalCommissionEarned(0);
+          setBufferCurrent(0);
+          setCratesHandledThisMonth(0);
+        }
+      } catch (_) {
+        setHeldCrates([]);
+      }
+    }
+    loadHubOrders();
+  }, []);
 
   // Process Dual-OTP Handshake
-  const handleVerifyOtp = (e) => {
+  const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setPickupError('');
     setPickupResult(null);
 
-    const cleanPin = otpInput.trim().toUpperCase();
-    const formattedPin = cleanPin.startsWith('FD-') ? cleanPin : `FD-${cleanPin}`;
+    const cleanPin = otpInput.trim().toUpperCase().replace(/^FD-/, '');
 
-    // Look for matching crate
-    const matched = heldCrates.find(
-      c => c.pickupOtp.toUpperCase() === formattedPin && c.status === 'Ready for Pickup'
-    );
+    // 1. Check live backend-backed crates ready for pickup via authoritative backend OTP verification
+    const readyLiveCrates = heldCrates.filter(c => c.status === 'Ready for Pickup' && c.rawOrderId);
+    let matched = null;
+
+    for (const crate of readyLiveCrates) {
+      const verifyRes = await dbVerifyOrderOtp(crate.rawOrderId, cleanPin);
+      if (verifyRes.success) {
+        matched = crate;
+        break;
+      }
+    }
+
+    // 2. Fallback only for local walk-in intake demo crates (no backend rawOrderId)
+    if (!matched) {
+      const formattedPin = `FD-${cleanPin}`;
+      const localMatch = heldCrates.find(
+        c => !c.rawOrderId && c.pickupOtp && c.pickupOtp.toUpperCase() === formattedPin
+      );
+      if (localMatch) {
+        matched = localMatch;
+      }
+    }
 
     if (matched) {
-      // Mark as released
+      if (matched.status === 'Released') {
+        setPickupError(`Order ${matched.orderId} was already released and settled.`);
+        return;
+      }
+      if (matched.status === 'Pending Inbound Dispatch') {
+        setPickupError(`Order ${matched.orderId} is awaiting farmgate harvest & 3PL dispatch before pickup handoff.`);
+        return;
+      }
+
       setHeldCrates(prev => prev.map(c => {
         if (c.orderId === matched.orderId) {
           return { ...c, status: 'Released' };
@@ -225,7 +284,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
               <div>
                 <span className="text-base font-black tracking-tight text-[#102F27]">
-                  Kirana <span className="text-[#B08A4F]">Micro-Depot</span>
+                  Kirana <span className="text-[#B08A4F]">Shop</span>
                 </span>
                 <span className="hidden md:inline-block ml-2 px-2 py-0.5 rounded text-[10px] font-bold bg-[#B08A4F]/20 text-[#102F27] border border-[#B08A4F]/40">
                   Ward Partner Node
@@ -250,7 +309,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
               <span className="hidden sm:inline-block max-w-[120px] truncate">{hubName}</span>
               <span className="px-1.5 py-0.2 rounded text-[9px] uppercase font-bold bg-[#B08A4F]/20 text-[#102F27]">
-                Kirana Hub
+                Kirana Shop
               </span>
             </button>
           </div>
@@ -262,11 +321,11 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
       <div className="bg-[#FAF6EF] border-b border-[#78947F]/25 px-4 sm:px-6">
         <div className="max-w-7xl mx-auto flex items-center space-x-1 sm:space-x-2 overflow-x-auto py-2.5">
           {[
-            { id: 'pickup', label: 'Customer Pickup (Dual-OTP)', icon: KeyRound, count: heldCrates.filter(c => c.status === 'Ready for Pickup').length },
+            { id: 'pickup', label: 'Customer Pickup', icon: KeyRound, count: heldCrates.filter(c => c.status === 'Ready for Pickup').length },
             { id: 'intake', label: 'Morning Crate Intake & QR Scan', icon: QrCode },
             { id: 'inventory', label: 'Held Depot Inventory', icon: Package, count: heldCrates.length },
-            { id: 'commission', label: 'Commission & ₹500 Buffer', icon: DollarSign },
-            { id: 'services', label: 'Hub Services & Ops', icon: Wrench, count: bookedHubServices.length }
+            { id: 'commission', label: 'Commission', icon: DollarSign },
+            { id: 'services', label: 'Services', icon: Wrench, count: bookedHubServices.length }
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -284,7 +343,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
                 <span>{tab.label}</span>
                 {tab.count !== undefined && tab.count > 0 && (
                   <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                    isActive ? 'bg-white text-amber-800' : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+                    isActive ? 'bg-white text-amber-800' : 'bg-amber-100 text-amber-900'
                   }`}>
                     {tab.count}
                   </span>
@@ -304,23 +363,11 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
         {activeTab === 'pickup' && (
           <div className="max-w-3xl mx-auto space-y-6">
             
-            {/* Context Header */}
-            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-500/25 flex items-start gap-3">
-              <KeyRound className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
-                <p className="font-bold">Dual-OTP Zero-Trust Handshake Protocol</p>
-                <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                  When a neighborhood household arrives to pick up their vegetable crate, enter their 4-digit pickup code. 
-                  Validating this code releases the crate custody and triggers instant UPI payout to the farmer.
-                </p>
-              </div>
-            </div>
-
             {/* OTP Verification Box */}
-            <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm space-y-5">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center justify-between">
+            <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center justify-between">
                 <span>Enter Customer Pickup Code</span>
-                <span className="text-[11px] font-normal text-slate-400">Format: FD-XXXX</span>
+                <span className="text-[11px] font-normal text-slate-400">Format: 6-digit OTP</span>
               </h3>
 
               <form onSubmit={handleVerifyOtp} className="space-y-4">
@@ -330,9 +377,9 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
                       type="text"
                       value={otpInput}
                       onChange={(e) => setOtpInput(e.target.value.toUpperCase())}
-                      placeholder="e.g. 4821 or FD-4821"
-                      className="w-full px-4 py-3 rounded-2xl text-center font-mono text-xl sm:text-2xl font-black tracking-widest bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
-                      maxLength={7}
+                      placeholder="e.g. 482910 or FD-482910"
+                      className="w-full px-4 py-3 rounded-2xl text-center font-mono text-xl sm:text-2xl font-black tracking-widest bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                      maxLength={9}
                       required
                       autoFocus
                     />
@@ -346,25 +393,15 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
                   </button>
                 </div>
 
-                {/* Quick Test Codes */}
-                <div className="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
-                  <span>Quick Test Codes:</span>
-                  {heldCrates.filter(c => c.status === 'Ready for Pickup').map(c => (
-                    <button
-                      key={c.pickupOtp}
-                      type="button"
-                      onClick={() => setOtpInput(c.pickupOtp)}
-                      className="px-2 py-0.5 rounded-lg font-mono font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-                    >
-                      {c.pickupOtp} ({c.customerName.split(' ')[0]})
-                    </button>
-                  ))}
-                </div>
+                {/* Intake Status Info */}
+                <p className="text-[11px] text-[#78947F] italic">
+                  Enter customer-provided 6-digit pickup OTP to verify and release settled crates.
+                </p>
               </form>
 
               {/* Error Message */}
               {pickupError && (
-                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-500/30 text-rose-800 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-500/30 text-rose-800 text-xs font-semibold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                   <span>{pickupError}</span>
                 </div>
@@ -372,35 +409,35 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
 
               {/* Handshake Success Receipt */}
               {pickupResult && (
-                <div className="p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-900 dark:text-emerald-200 space-y-3 animate-in fade-in">
+                <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-500/40 text-xs text-emerald-900 space-y-3 animate-in fade-in">
                   <div className="flex items-center justify-between pb-2 border-b border-emerald-500/30">
-                    <div className="flex items-center gap-2 font-bold text-sm text-emerald-800 dark:text-emerald-300">
+                    <div className="flex items-center gap-2 font-bold text-sm text-emerald-800">
                       <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                       <span>Crate Released Successfully!</span>
                     </div>
-                    <span className="font-mono text-[10px] text-slate-400">{pickupResult.handshakeTime}</span>
+                    <span className="font-mono text-[10px] text-[#78947F]">{pickupResult.handshakeTime}</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <span className="text-slate-400">Customer:</span>
+                      <span className="text-[#78947F]">Customer:</span>
                       <p className="font-bold">{pickupResult.customerName}</p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Order Produce:</span>
+                      <span className="text-[#78947F]">Order Produce:</span>
                       <p className="font-bold">{pickupResult.crop} ({pickupResult.quantityKg} kg)</p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Storage Slot:</span>
-                      <p className="font-bold text-amber-600">{pickupResult.shelfSlot}</p>
+                      <span className="text-[#78947F]">Storage Slot:</span>
+                      <p className="font-bold text-[#B08A4F]">{pickupResult.shelfSlot}</p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Hub Handshake Fee:</span>
+                      <span className="text-[#78947F]">Hub Handshake Fee:</span>
                       <p className="font-bold text-emerald-600">+₹25 Credited</p>
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-black/30 border border-emerald-500/20 text-[11px] text-slate-600 dark:text-slate-300">
+                  <div className="p-2.5 rounded-xl bg-white border border-emerald-500/20 text-[11px] text-[#102F27]/80">
                     ✓ Farmer UPI payout escrow unlocked and dispatched automatically.
                   </div>
                 </div>
@@ -410,28 +447,38 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
 
             {/* Waiting Pickups Summary */}
             <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[#78947F]">
                 Pending Pickups in Holding Bay ({heldCrates.filter(c => c.status === 'Ready for Pickup').length})
               </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {heldCrates.filter(c => c.status === 'Ready for Pickup').map(c => (
-                  <div key={c.orderId} className="p-4 rounded-2xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <span className="font-bold text-slate-900 dark:text-white">{c.customerName}</span>
-                        <p className="text-[11px] text-slate-400">{c.customerPhone}</p>
+              {heldCrates.filter(c => c.status === 'Ready for Pickup').length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {heldCrates.filter(c => c.status === 'Ready for Pickup').map(c => (
+                    <div key={c.orderId} className="p-4 rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 space-y-2 text-xs">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <span className="font-bold text-[#102F27]">{c.customerName}</span>
+                          <p className="text-[11px] text-[#78947F]">{c.customerPhone}</p>
+                        </div>
+                        <span className="font-mono text-xs font-bold text-[#B08A4F] bg-[#B08A4F]/15 px-2 py-0.5 rounded-lg border border-[#B08A4F]/30">
+                          {c.shelfSlot}
+                        </span>
                       </div>
-                      <span className="font-mono text-xs font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/80 px-2 py-0.5 rounded-lg border border-amber-300/40">
-                        {c.shelfSlot}
-                      </span>
+                      <div className="flex justify-between pt-1 border-t border-[#78947F]/20 text-[11px]">
+                        <span>{c.crop}</span>
+                        <span className="font-mono font-bold text-[#185844]">{c.quantityKg} kg</span>
+                      </div>
                     </div>
-                    <div className="flex justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-                      <span>{c.crop}</span>
-                      <span className="font-mono font-bold">{c.quantityKg} kg</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-8 rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 text-center space-y-2">
+                  <Package className="w-8 h-8 text-[#78947F] mx-auto" />
+                  <p className="font-bold text-sm text-[#102F27]">No Crates Currently Staged for Pickup</p>
+                  <p className="text-xs text-[#78947F] max-w-sm mx-auto">
+                    Incoming deliveries from regional reefer vans will appear here once checked in at the depot gate.
+                  </p>
+                </div>
+              )}
             </div>
 
           </div>
@@ -444,9 +491,9 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
           <div className="max-w-4xl mx-auto space-y-6">
             
             {/* Quick Intake Form */}
-            <div className="p-6 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <QrCode className="w-4 h-4 text-amber-600" />
                   <span>Scan / Log Incoming Farm Crate</span>
                 </h3>
@@ -460,7 +507,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
                     value={intakeBagCode}
                     onChange={(e) => setIntakeBagCode(e.target.value)}
                     placeholder="Enter Bag Barcode e.g. BAG-FD-901 or scan QR"
-                    className="w-full px-4 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-black/30 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                    className="w-full px-4 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
                   />
                 </div>
                 <button
@@ -473,7 +520,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </form>
 
               {intakeSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>{intakeSuccess}</span>
                 </div>
@@ -481,45 +528,55 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
             </div>
 
             {/* 3PL Morning Manifests */}
-            <div className="p-6 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+            <div className="p-6 rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm space-y-4">
+              <h4 className="text-sm font-bold text-[#102F27]">
                 Morning Porter 3PL Delivery Manifests
               </h4>
 
-              <div className="space-y-3">
-                {incomingDeliveries.map((del) => (
-                  <div key={del.deliveryId} className="p-4 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-slate-900 dark:text-white">{del.deliveryId}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
-                          {del.status}
-                        </span>
+              {incomingDeliveries.length > 0 ? (
+                <div className="space-y-3">
+                  {incomingDeliveries.map((del) => (
+                    <div key={del.deliveryId} className="p-4 rounded-2xl bg-[#F2EBDD] border border-[#78947F]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-[#102F27]">{del.deliveryId}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#B08A4F]/20 text-[#102F27]">
+                            {del.status}
+                          </span>
+                        </div>
+                        <p className="text-[#102F27]/75 mt-1">
+                          Driver: {del.driverName} • Origin: {del.originCluster}
+                        </p>
+                        <p className="text-[11px] text-[#78947F] mt-0.5">
+                          Dispatched: {del.dispatchedAt} • Total Weight: {del.verifiedWeightKg} kg
+                        </p>
                       </div>
-                      <p className="text-slate-500 dark:text-slate-400 mt-1">
-                        Driver: {del.driverName} • Origin: {del.originCluster}
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Dispatched: {del.dispatchedAt} • Total Weight: {del.verifiedWeightKg} kg
-                      </p>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">{del.cratesCount} Crates</span>
-                      <button
-                        onClick={() => {
-                          setIncomingDeliveries(prev => prev.map(d => d.deliveryId === del.deliveryId ? { ...d, status: 'Intake Completed' } : d));
-                          setIntakeSuccess(`Manifest ${del.deliveryId} verified with zero weight disputes.`);
-                        }}
-                        disabled={del.status === 'Intake Completed'}
-                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-                      >
-                        {del.status === 'Intake Completed' ? 'Verified' : 'Verify All Crates'}
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold text-[#102F27]">{del.cratesCount} Crates</span>
+                        <button
+                          onClick={() => {
+                            setIncomingDeliveries(prev => prev.map(d => d.deliveryId === del.deliveryId ? { ...d, status: 'Intake Completed' } : d));
+                            setIntakeSuccess(`Manifest ${del.deliveryId} verified with zero weight disputes.`);
+                          }}
+                          disabled={del.status === 'Intake Completed'}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-[#185844] hover:bg-[#102F27] disabled:opacity-50 disabled:pointer-events-none transition-colors cursor-pointer"
+                        >
+                          {del.status === 'Intake Completed' ? 'Verified' : 'Verify All Crates'}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-8 rounded-2xl bg-[#F2EBDD] border border-[#78947F]/30 text-center space-y-2">
+                  <Truck className="w-8 h-8 text-[#78947F] mx-auto" />
+                  <p className="font-bold text-sm text-[#102F27]">No Pending 3PL Delivery Manifests</p>
+                  <p className="text-xs text-[#78947F] max-w-sm mx-auto">
+                    Morning Porter 3PL and cold-chain reefer van manifests from agricultural clusters will populate here for gate intake.
+                  </p>
+                </div>
+              )}
             </div>
 
           </div>
@@ -532,7 +589,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Depot Storage Crates & Shelf Bays</h3>
+                <h3 className="text-base font-bold text-slate-900">Depot Storage Crates & Shelf Bays</h3>
                 <p className="text-xs text-slate-500">Live custody tracking of pre-sorted vegetables in your Kirana store</p>
               </div>
               <span className="text-xs font-mono font-bold text-slate-400">
@@ -540,9 +597,9 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="overflow-x-auto rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-black/30 text-slate-500 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
+                <thead className="bg-[#F2EBDD] text-[#78947F] uppercase tracking-wider text-[10px] font-bold border-b border-[#78947F]/20">
                   <tr>
                     <th className="py-3 px-4">Order / Crate ID</th>
                     <th className="py-3 px-4">Customer</th>
@@ -552,39 +609,51 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
                     <th className="py-3 px-4 text-right">Tamper Seal</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {heldCrates.map((c) => (
-                    <tr key={c.orderId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
-                        {c.orderId}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="font-bold text-slate-800 dark:text-slate-200">{c.customerName}</span>
-                        <span className="block text-[10px] text-slate-400">{c.customerPhone}</span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="font-semibold">{c.crop}</span>
-                        <span className="block text-[11px] font-mono font-bold text-emerald-600">{c.quantityKg} kg</span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                          {c.shelfSlot}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          c.status === 'Released'
-                            ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                        }`}>
-                          {c.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono text-slate-400 text-[11px]">
-                        {c.tamperSeal}
+                <tbody className="divide-y divide-[#78947F]/20">
+                  {heldCrates.length > 0 ? (
+                    heldCrates.map((c) => (
+                      <tr key={c.orderId} className="hover:bg-[#F2EBDD]/50 transition-colors">
+                        <td className="py-3 px-4 font-mono font-bold text-[#102F27]">
+                          {c.orderId}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="font-bold text-[#102F27]">{c.customerName}</span>
+                          <span className="block text-[10px] text-[#78947F]">{c.customerPhone}</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="font-semibold text-[#102F27]">{c.crop}</span>
+                          <span className="block text-[11px] font-mono font-bold text-[#185844]">{c.quantityKg} kg</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-[#B08A4F]/20 text-[#102F27]">
+                            {c.shelfSlot}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            c.status === 'Released'
+                              ? 'bg-[#78947F]/20 text-[#102F27]'
+                              : 'bg-[#185844]/15 text-[#185844]'
+                          }`}>
+                            {c.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-[#78947F] text-[11px]">
+                          {c.tamperSeal}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-[#78947F] text-xs">
+                        <Package className="w-8 h-8 mx-auto mb-2 text-[#78947F]/60" />
+                        <p className="font-bold text-sm text-[#102F27]">Depot Holding Bay Empty</p>
+                        <p className="text-xs text-[#78947F] mt-1 max-w-sm mx-auto">
+                          Zero crates currently held in store custody. New arrivals checked in at the gate will display their slot, order ID, and tamper seal here.
+                        </p>
                       </td>
                     </tr>
-                  ))}
+                  )}
                 </tbody>
               </table>
             </div>
@@ -599,21 +668,21 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
             
             {/* Top Revenue Stats */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-5 rounded-2xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm">
+              <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Commission Earned</span>
-                <p className="font-mono text-2xl font-black text-slate-900 dark:text-white mt-1">
+                <p className="font-mono text-2xl font-black text-slate-900 mt-1">
                   ₹{totalCommissionEarned.toLocaleString('en-IN')}
                 </p>
                 <span className="text-[10px] text-emerald-600 font-semibold">50/50 platform-hub fee share</span>
               </div>
 
-              <div className="p-5 rounded-2xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm">
+              <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Crates Handled This Month</span>
                 <p className="font-mono text-2xl font-black text-amber-600 mt-1">{cratesHandledThisMonth}</p>
                 <span className="text-[10px] text-slate-400">Avg. 5.2 crates/day processed</span>
               </div>
 
-              <div className="p-5 rounded-2xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm">
+              <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">CapEx Incurred</span>
                 <p className="font-mono text-2xl font-black text-emerald-600 mt-1">₹0</p>
                 <span className="text-[10px] text-slate-400">Zero investment, used existing shop</span>
@@ -621,10 +690,10 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
             </div>
 
             {/* Hub Buffer Progress Box (PDF Page 12: "Hubs reaching the Rs 500 buffer") */}
-            <div className="p-6 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm space-y-4">
+            <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <h4 className="text-sm font-bold text-slate-900">
                     Monthly Hub Retention Security Buffer (Target: ₹500)
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">
@@ -637,7 +706,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
 
               {/* Progress Bar */}
-              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3.5 rounded-full overflow-hidden p-0.5">
+              <div className="w-full bg-slate-100 h-3.5 rounded-full overflow-hidden p-0.5">
                 <div 
                   className="bg-gradient-to-r from-amber-500 to-emerald-500 h-full rounded-full transition-all duration-500"
                   style={{ width: `${(bufferCurrent / 500) * 100}%` }}
@@ -697,59 +766,69 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
             )}
 
             {/* Active Booked Services Status */}
-            <div className="p-5 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-amber-600" />
+            <div className="p-5 rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-[#78947F]/20">
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#78947F] flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#185844]" />
                   <span>Your Hub Service Requests & Maintenance Appointments</span>
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#185844]/15 text-[#185844]">
                   {bookedHubServices.length} Active Records
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {bookedHubServices.map(srv => (
-                  <div key={srv.id} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-slate-900 dark:text-white">{srv.title}</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
-                          {srv.status}
-                        </span>
+              {bookedHubServices.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {bookedHubServices.map(srv => (
+                    <div key={srv.id} className="p-3.5 rounded-2xl bg-[#F2EBDD] border border-[#78947F]/25 flex items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-xs text-[#102F27]">{srv.title}</span>
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-[#B08A4F]/20 text-[#102F27]">
+                            {srv.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#78947F]">
+                          Scheduled: <span className="font-semibold text-[#102F27]">{srv.scheduled}</span>
+                        </p>
+                        <p className="text-[10px] text-[#185844] font-mono">Assigned: {srv.ref}</p>
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Scheduled: <span className="font-semibold text-slate-700 dark:text-slate-200">{srv.scheduled}</span>
-                      </p>
-                      <p className="text-[10px] text-amber-600 font-mono">Assigned: {srv.ref}</p>
+                      <span className="text-[10px] font-mono text-[#78947F]">{srv.id}</span>
                     </div>
-                    <span className="text-[10px] font-mono text-slate-400">{srv.id}</span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-8 rounded-2xl bg-[#F2EBDD] border border-[#78947F]/30 text-center space-y-2">
+                  <Wrench className="w-8 h-8 text-[#78947F] mx-auto" />
+                  <p className="font-bold text-sm text-[#102F27]">No Active Service Appointments</p>
+                  <p className="text-xs text-[#78947F] max-w-sm mx-auto">
+                    Request equipment maintenance, scale recalibration, or transit compensation using the partner service options below.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* 6 Grid Kirana Services Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               
               {/* SERVICE 1: Deep-Chill Chiller Maintenance */}
-              <div className="p-5 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm flex flex-col justify-between hover:border-amber-500/50 transition-all group">
+              <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:border-amber-500/50 transition-all group">
                 <div className="space-y-3">
-                  <div className="w-10 h-10 rounded-2xl bg-cyan-100 dark:bg-cyan-950/70 text-cyan-700 dark:text-cyan-400 flex items-center justify-center shadow-sm">
+                  <div className="w-10 h-10 rounded-2xl bg-cyan-100 text-cyan-700 flex items-center justify-center shadow-sm">
                     <Thermometer className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-600">
                       Cold-Storage Upkeep
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                       Hub Deep-Chill Maintenance & Coil Flush
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                       Certified refrigeration technician visits within 4 hours. Includes condenser sanitization, refrigerant top-up, and temperature sensor calibration.
                     </p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-cyan-50 dark:bg-cyan-950/30 text-[11px] text-cyan-900 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-900/40 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-cyan-50 text-[11px] text-cyan-900 border border-cyan-200 space-y-1">
                     <div className="flex justify-between">
                       <span>Service Fee:</span>
                       <span className="font-bold text-emerald-600">100% Covered by FarmDirect Buffer</span>
@@ -777,23 +856,23 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
 
               {/* SERVICE 2: Bluetooth Scale & Hardware */}
-              <div className="p-5 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm flex flex-col justify-between hover:border-amber-500/50 transition-all group">
+              <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:border-amber-500/50 transition-all group">
                 <div className="space-y-3">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 flex items-center justify-center shadow-sm">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-sm">
                     <Scale className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600">
                       Precision Hardware
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                       Smart Scale Calibration & Tamper QR Seals
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                       Quarterly recalibration of Essae-Teraoka Bluetooth weighbridge with certified test weights. Restock rolls of tamper-evident AP security barcode seals.
                     </p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-[11px] text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-amber-50 text-[11px] text-amber-900 border border-amber-200 space-y-1">
                     <div className="flex justify-between">
                       <span>Seal Bundle:</span>
                       <span className="font-bold">500 Tamper Labels (Free Dispatch)</span>
@@ -821,23 +900,23 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
 
               {/* SERVICE 3: Instant Daily UPI Settlement */}
-              <div className="p-5 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm flex flex-col justify-between hover:border-emerald-500/50 transition-all group">
+              <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:border-emerald-500/50 transition-all group">
                 <div className="space-y-3">
-                  <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shadow-sm">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shadow-sm">
                     <DollarSign className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">
                       Instant Liquidity
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                       Instant Daily UPI Commission Cashout
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                       Withdraw earned staging commissions (₹4.50/crate + ₹15/delivery) in real-time. Zero waiting for monthly billing cycles; payouts hit your UPI in seconds.
                     </p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-[11px] text-emerald-900 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-emerald-50 text-[11px] text-emerald-900 border border-emerald-200 space-y-1">
                     <div className="flex justify-between">
                       <span>Available Payout:</span>
                       <span className="font-bold text-emerald-600 font-mono">₹1,485.50</span>
@@ -862,23 +941,23 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
 
               {/* SERVICE 4: Zero-Loss Transit Damage Claim */}
-              <div className="p-5 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm flex flex-col justify-between hover:border-rose-500/50 transition-all group">
+              <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:border-rose-500/50 transition-all group">
                 <div className="space-y-3">
-                  <div className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-400 flex items-center justify-center shadow-sm">
+                  <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shadow-sm">
                     <RotateCcw className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600">
                       Zero Merchant Risk
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                       Line-Haul Transit Spoilage Claim Desk
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                       Received damaged crates from the morning 3PL line-haul truck? Log a photo before gate intake for an immediate credit adjustment. Zero loss for your store.
                     </p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 text-[11px] text-rose-900 dark:text-rose-300 border border-rose-200 dark:border-rose-900/40 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-rose-50 text-[11px] text-rose-900 border border-rose-200 space-y-1">
                     <div className="flex justify-between">
                       <span>Approval Speed:</span>
                       <span className="font-bold text-rose-600">Auto-approved &lt; 15 mins</span>
@@ -906,23 +985,23 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
 
               {/* SERVICE 5: Hyperlocal Delivery Fleet */}
-              <div className="p-5 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm flex flex-col justify-between hover:border-indigo-500/50 transition-all group">
+              <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:border-indigo-500/50 transition-all group">
                 <div className="space-y-3">
-                  <div className="w-10 h-10 rounded-2xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-400 flex items-center justify-center shadow-sm">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center shadow-sm">
                     <Users className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
                       Last-Mile Fleet
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                       On-Demand Electric Delivery Rider Pool
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                       Activate pre-screened local delivery riders for early morning doorstep drop-offs in your 2km ward radius. Increase store throughput without hiring full-time staff.
                     </p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 text-[11px] text-indigo-900 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-900/40 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-indigo-50 text-[11px] text-indigo-900 border border-indigo-200 space-y-1">
                     <div className="flex justify-between">
                       <span>Rider Payout:</span>
                       <span className="font-bold text-indigo-600">₹15.00 / drop</span>
@@ -950,26 +1029,26 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
               </div>
 
               {/* SERVICE 6: Dispatch Helpline */}
-              <div className="p-5 rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-amber-500/20 shadow-sm flex flex-col justify-between hover:border-amber-500/50 transition-all group">
+              <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:border-amber-500/50 transition-all group">
                 <div className="space-y-3">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 flex items-center justify-center shadow-sm">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-sm">
                     <Truck className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600">
                       Operations Desk
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                       Priority Line-Haul Controller Hotline
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                       Direct intercom with the Visakhapatnam Central Dispatch Desk for unexpected delivery delays, extra crate requests, or route alterations.
                     </p>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-[11px] text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-amber-50 text-[11px] text-amber-900 border border-amber-200 space-y-1">
                     <div className="flex justify-between">
                       <span>Dispatch Controller:</span>
-                      <span className="font-bold text-slate-900 dark:text-white">K. Mohan (+91 891 255-8812)</span>
+                      <span className="font-bold text-slate-900">K. Mohan (+91 891 255-8812)</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Active Fleet:</span>
@@ -1003,15 +1082,15 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
           onClick={() => setActiveHubServiceModal(null)}
         >
           <div 
-            className="w-full max-w-md bg-white dark:bg-[#111D16] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-amber-500/30 space-y-4 text-slate-800 dark:text-slate-100"
+            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4 text-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center font-bold">
                   <Wrench className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h3 className="text-sm font-bold text-slate-900">
                   Confirm Hub Service Request
                 </h3>
               </div>
@@ -1023,17 +1102,17 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
             <div className="space-y-3 text-xs">
               <div>
                 <p className="text-[11px] text-slate-400 uppercase font-bold">Requested Service</p>
-                <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{activeHubServiceModal.title}</p>
+                <p className="text-sm font-bold text-slate-900 mt-0.5">{activeHubServiceModal.title}</p>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Assigned Provider:</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">{activeHubServiceModal.partner}</span>
+                  <span className="font-semibold text-slate-800">{activeHubServiceModal.partner}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Target Timeframe:</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">{activeHubServiceModal.timing}</span>
+                  <span className="font-semibold text-slate-800">{activeHubServiceModal.timing}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Cost Terms:</span>
@@ -1049,7 +1128,7 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
             <div className="flex gap-2 pt-2">
               <button
                 onClick={() => setActiveHubServiceModal(null)}
-                className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -1083,66 +1162,189 @@ export default function KiranaHubPage({ currentUser, onSignOut, onOpenAuth, onBa
       {profileModalOpen && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
-          onClick={() => setProfileModalOpen(false)}
+          onClick={() => {
+            setProfileModalOpen(false);
+            setIsEditingProfile(false);
+          }}
         >
           <div 
-            className="w-full max-w-sm bg-white dark:bg-[#111D16] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-amber-500/30 space-y-4"
+            className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Kirana Depot Profile</h3>
-              <button onClick={() => setProfileModalOpen(false)} className="text-slate-400 hover:text-slate-600">✕</button>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-600 text-white flex items-center justify-center font-bold text-base">
-                {hubName.charAt(0)}
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Kirana Shop Profile</h3>
+                {profileSaveSuccess && (
+                  <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 flex items-center gap-1">
+                    <Check className="w-3 h-3" /> Updated!
+                  </span>
+                )}
               </div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{hubName}</h4>
-                <p className="text-xs text-slate-500 truncate max-w-[190px]">{hubWard}</p>
-                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] uppercase font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                  Role: Micro-Depot Partner
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Ward Pincode:</span>
-                <span className="font-mono font-bold">530017 (MVP Colony)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Holding Bay Capacity:</span>
-                <span className="font-semibold">25 Standard Crates</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Depot Operating Hours:</span>
-                <span className="font-semibold">06:00 AM - 09:30 PM</span>
-              </div>
-            </div>
-
-            {currentUser ? (
-              <button
+              <button 
                 onClick={() => {
                   setProfileModalOpen(false);
-                  onSignOut();
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 flex items-center justify-center gap-2 cursor-pointer"
+                  setIsEditingProfile(false);
+                }} 
+                className="text-slate-400 hover:text-slate-600"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
+                ✕
               </button>
+            </div>
+
+            {!isEditingProfile ? (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
+                    {hubName.charAt(0)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900 truncate">{hubName}</h4>
+                    <p className="text-xs text-slate-500 truncate max-w-[190px]">{hubWard}</p>
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] uppercase font-bold bg-amber-100 text-amber-800">
+                      Role: Kirana Shop Partner
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-2 text-xs">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Shop Licence ID:</span>
+                    <span className="font-mono font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                      {profileShopLicenseId}
+                    </span>
+                  </div>
+                  {profilePhone && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-400">Contact Phone:</span>
+                      <span className="font-mono font-semibold text-slate-700">{profilePhone}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Ward Pincode:</span>
+                    <span className="font-mono font-bold">530017 (MVP Colony)</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Holding Bay Capacity:</span>
+                    <span className="font-semibold">25 Standard Crates</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Depot Operating Hours:</span>
+                    <span className="font-semibold">06:00 AM - 09:30 PM</span>
+                  </div>
+                </div>
+
+                <div className="pt-1 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(true)}
+                    className="w-full py-2 px-3 rounded-xl text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Shop Details</span>
+                  </button>
+
+                  {!currentUser && (
+                    <button
+                      onClick={() => {
+                        setProfileModalOpen(false);
+                        onOpenAuth('login');
+                      }}
+                      className="w-full py-2 px-4 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-500 cursor-pointer shadow-sm transition-colors"
+                    >
+                      Sign In to Save Account
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => {
+                      setProfileModalOpen(false);
+                      if (onSignOut) {
+                        onSignOut();
+                      } else if (onBackToHome) {
+                        onBackToHome();
+                      }
+                    }}
+                    className="w-full py-2 px-4 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Log Out / Sign Out</span>
+                  </button>
+                </div>
+              </>
             ) : (
-              <button
-                onClick={() => {
-                  setProfileModalOpen(false);
-                  onOpenAuth('login');
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-500 cursor-pointer"
-              >
-                Sign In to Save Account
-              </button>
+              <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Shop / Depot Name
+                  </label>
+                  <input
+                    type="text"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Shop Licence ID / GST Number
+                  </label>
+                  <input
+                    type="text"
+                    value={profileShopLicenseId}
+                    onChange={(e) => setProfileShopLicenseId(e.target.value)}
+                    placeholder="e.g. AP-VZG-DEPOT-4821-LIC"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Ward / Locality Address
+                  </label>
+                  <input
+                    type="text"
+                    value={profileWard}
+                    onChange={(e) => setProfileWard(e.target.value)}
+                    placeholder="e.g. MVP Colony Ward 14, Sector 6"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Contact Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={profilePhone}
+                    onChange={(e) => setProfilePhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <div className="pt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(false)}
+                    className="flex-1 py-2 rounded-xl border border-slate-300 text-slate-600 font-bold hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingProfile}
+                    className="flex-1 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isSavingProfile ? 'Saving...' : 'Save Depot'}</span>
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         </div>

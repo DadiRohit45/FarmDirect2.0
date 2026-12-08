@@ -84,13 +84,20 @@ export class ConversationMemoryManager {
   }
 
   /**
-   * Extract conversation history formatted for Ollama /api/chat messages array
+   * Extract conversation history formatted for LLM / Gemini messages array
    */
-  getOllamaMessages(maxTurns = 6) {
+  getConversationMessages(maxTurns = 6) {
     return this.shortTermHistory.slice(-maxTurns).map(t => ({
       role: t.role,
       content: t.content
     }));
+  }
+
+  /**
+   * Backwards compatible alias
+   */
+  getOllamaMessages(maxTurns = 6) {
+    return this.getConversationMessages(maxTurns);
   }
 
   /**

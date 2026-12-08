@@ -139,6 +139,7 @@ export function isQueryDomainRelated(query, sessionContext = {}) {
     'shelf life', 'crate', 'crates', 'kg', 'kilo', 'gram',
 
     // Commerce & Orders
+    'product', 'products', 'item', 'items', 'table', 'tabular', 'list',
     'buy', 'buyer', 'buying', 'order', 'orders', 'ordering', 'cart', 'checkout', 'purchase',
     'market', 'store', 'shop', 'catalog', 'stock', 'inventory', 'available', 'availability',
     'price', 'prices', 'pricing', 'cost', 'rate', 'rates', 'discount', 'cheapest', 'cheap',
@@ -153,8 +154,10 @@ export function isQueryDomainRelated(query, sessionContext = {}) {
     'rwbcis', 'insurance', 'bima', 'premium', '1.5%', 'weather sensor', 'weather station',
     'aws', 'parametric', 'dbt', 'subsidy', 'deficit', 'kasimkota', 'drought', 'cyclone', 'flood',
 
-    // Price collar
+    // Price collar & Logistics algorithms
     'price collar', 'collar', '±15%', '15%', 'floor', 'ceiling', 'risk pool', 'volatility',
+    'reverse-demand', 'reverse demand', 'demand matching', 'matching', 'gale-shapley',
+    'artificial intelligence', 'ai', 'machine learning',
 
     // Logistics & cold-chain
     'reefer', 'cold chain', 'cold-chain', 'van', 'vans', 'truck', 'transit', 'delivery',
@@ -435,17 +438,23 @@ export function classifyIntent(query, sessionContext = {}) {
     return { type: 'AGRI_ADVICE', confidence: 0.92 };
   }
 
-  // 17. Unrelated General Knowledge (Outside FarmDirect & Agriculture scope)
+  // 17. General Knowledge Query (Educational / AI / Science)
   if (
     q.includes('artificial intelligence') ||
     q.includes('what is ai') ||
     q.includes('explain ai') ||
     q.includes('machine learning') ||
     q.includes('deep learning') ||
+    q.includes('what is photosynthesis') ||
+    q.includes('photosynthesis')
+  ) {
+    return { type: 'GENERAL_KNOWLEDGE', confidence: 0.95 };
+  }
+
+  // 18. Explicitly Unrelated Topics
+  if (
     q.includes('how does blockchain work') ||
     q.includes('blockchain') ||
-    q.includes('what is photosynthesis') ||
-    q.includes('photosynthesis') ||
     q.includes('who is the president') ||
     q.includes('prime minister') ||
     q.includes('weather forecast')

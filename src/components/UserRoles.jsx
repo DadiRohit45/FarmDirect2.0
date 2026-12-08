@@ -119,7 +119,7 @@ export default function UserRoles() {
               </span>
             </div>
             <span className="text-[10px] bg-slate-800 text-emerald-400 px-2 py-0.5 rounded font-mono">
-              Live Mock UI
+              Interface Architecture Preview
             </span>
           </div>
 
@@ -129,7 +129,7 @@ export default function UserRoles() {
               <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 p-4 rounded-xl border border-slate-800">
                 <div>
                   <span className="text-[11px] text-slate-400 block">Welcome,</span>
-                  <h3 className="text-base font-bold text-white">Ramesh Varma (Kasimkota Farm, Anakapalli)</h3>
+                  <h3 className="text-base font-bold text-white">Verified Farmer (Kasimkota Farm, Anakapalli)</h3>
                   <span className="text-xs text-emerald-400">e-Crop ID: AP-VZG-2024-4481 • Tier A+ Producer</span>
                 </div>
                 <div className="flex items-center gap-3">
@@ -201,7 +201,7 @@ export default function UserRoles() {
               <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 p-4 rounded-xl border border-slate-800">
                 <div>
                   <span className="text-[11px] text-slate-400 block">Consumer Profile</span>
-                  <h3 className="text-base font-bold text-white">Priya S. (MVP Colony Sector 4)</h3>
+                  <h3 className="text-base font-bold text-white">Verified Consumer (MVP Colony Sector 4)</h3>
                   <span className="text-xs text-blue-400">Designated Depot: Sri Lakshmi General Stores (180m away)</span>
                 </div>
                 <div className="bg-slate-800 px-3 py-2 rounded-lg text-right">
@@ -231,7 +231,7 @@ export default function UserRoles() {
               <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 p-4 rounded-xl border border-slate-800">
                 <div>
                   <span className="text-[11px] text-slate-400 block">Kirana Merchant Portal</span>
-                  <h3 className="text-base font-bold text-white">Murthy • Sri Lakshmi Stores, MVP Colony</h3>
+                  <h3 className="text-base font-bold text-white">Kirana Partner Depot • Sri Lakshmi Stores, MVP Colony</h3>
                   <span className="text-xs text-emerald-400">Micro-Hub Status: 12 Bins Active • Earned Buffer: ₹430/₹500</span>
                 </div>
                 <div className="bg-slate-800 px-3 py-2 rounded-lg text-right">

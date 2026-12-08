@@ -40,166 +40,14 @@ import {
   PhoneCall,
   Navigation,
   Eye,
-  ShieldAlert
+  ShieldAlert,
+  Pencil,
+  Save
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { dbFetchProducts, dbFetchZones, dbCreateOrder } from '../lib/supabaseClient';
+import { dbFetchProducts, dbFetchZones, dbCreateOrder, dbFetchOrders, dbUpdateProfile } from '../lib/supabaseClient';
 
-// Fallback initial products from regional pilot if Supabase is temporarily unreachable
-const FALLBACK_PRODUCTS = [
-  {
-    id: 'PROD-TOMATO',
-    name: 'Hybrid Vine Tomato (S-12)',
-    category: 'Tomato',
-    price_per_kg: 28,
-    market_price_per_kg: 38,
-    unit: 'kg',
-    stock_kg: 350,
-    farmer_name: 'Ramesh Varma',
-    village: 'Kasimkota, Anakapalli',
-    trust_tier: 'Tier A+ (98.4%)',
-    rating: 4.9,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 5:30 AM'
-  },
-  {
-    id: 'PROD-SPINACH',
-    name: 'Organic Fresh Palak (Spinach)',
-    category: 'Leafy Greens',
-    price_per_kg: 22,
-    market_price_per_kg: 30,
-    unit: 'bunch',
-    stock_kg: 180,
-    farmer_name: 'Lakshmi Kameswari',
-    village: 'Vepagunta, Pendurthi',
-    trust_tier: 'Tier A (94.2%)',
-    rating: 4.8,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 6:00 AM'
-  },
-  {
-    id: 'PROD-OKRA',
-    name: 'Tender Green Bhendi (Ladyfinger)',
-    category: 'Okra',
-    price_per_kg: 34,
-    market_price_per_kg: 45,
-    unit: 'kg',
-    stock_kg: 240,
-    farmer_name: 'Appala Raju',
-    village: 'Padmanabham, Bheemili',
-    trust_tier: 'Tier B+ (91.0%)',
-    rating: 4.6,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 6:15 AM'
-  },
-  {
-    id: 'PROD-BRINJAL',
-    name: 'Purple Round Brinjal (Vankaya)',
-    category: 'Brinjal',
-    price_per_kg: 26,
-    market_price_per_kg: 36,
-    unit: 'kg',
-    stock_kg: 200,
-    farmer_name: 'Suresh Maddala',
-    village: 'Govada, Chodavaram',
-    trust_tier: 'Tier A+ (97.5%)',
-    rating: 4.9,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 5:45 AM'
-  },
-  {
-    id: 'PROD-CHILI',
-    name: 'Spicy G4 Green Chilies',
-    category: 'Chili',
-    price_per_kg: 42,
-    market_price_per_kg: 58,
-    unit: 'kg',
-    stock_kg: 120,
-    farmer_name: 'Venkat Rao',
-    village: 'Sabbavaram Valley',
-    trust_tier: 'Tier B (88.0%)',
-    rating: 4.4,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 5:00 AM'
-  },
-  {
-    id: 'PROD-ONION',
-    name: 'Fresh Red Nasik Onions',
-    category: 'Onion',
-    price_per_kg: 32,
-    market_price_per_kg: 42,
-    unit: 'kg',
-    stock_kg: 400,
-    farmer_name: 'Ramesh Varma',
-    village: 'Kasimkota, Anakapalli',
-    trust_tier: 'Tier A+ (98.4%)',
-    rating: 4.9,
-    e_crop_verified: true,
-    harvest_time: 'Cured harvest batch'
-  },
-  {
-    id: 'PROD-POTATO',
-    name: 'Native Hill Potatoes',
-    category: 'Potato',
-    price_per_kg: 25,
-    market_price_per_kg: 34,
-    unit: 'kg',
-    stock_kg: 450,
-    farmer_name: 'Suresh Maddala',
-    village: 'Govada, Chodavaram',
-    trust_tier: 'Tier A+ (97.5%)',
-    rating: 4.9,
-    e_crop_verified: true,
-    harvest_time: 'Sorted grade-A tubers'
-  },
-  {
-    id: 'PROD-CORIANDER',
-    name: 'Fresh Coriander (Kothimeera)',
-    category: 'Leafy Greens',
-    price_per_kg: 15,
-    market_price_per_kg: 22,
-    unit: 'bunch',
-    stock_kg: 150,
-    farmer_name: 'Lakshmi Kameswari',
-    village: 'Vepagunta, Pendurthi',
-    trust_tier: 'Tier A (94.2%)',
-    rating: 4.8,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 6:30 AM'
-  },
-  {
-    id: 'PROD-CARROT',
-    name: 'Sweet Native Crunchy Carrots',
-    category: 'Root Vegetables',
-    price_per_kg: 38,
-    market_price_per_kg: 52,
-    unit: 'kg',
-    stock_kg: 210,
-    farmer_name: 'Appala Raju',
-    village: 'Padmanabham, Bheemili',
-    trust_tier: 'Tier B+ (91.0%)',
-    rating: 4.6,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 5:15 AM'
-  },
-  {
-    id: 'PROD-CAULIFLOWER',
-    name: 'Crisp White Cauliflower',
-    category: 'Cruciferous',
-    price_per_kg: 35,
-    market_price_per_kg: 48,
-    unit: 'head',
-    stock_kg: 160,
-    farmer_name: 'Venkat Rao',
-    village: 'Sabbavaram Valley',
-    trust_tier: 'Tier B (88.0%)',
-    rating: 4.4,
-    e_crop_verified: true,
-    harvest_time: 'Harvested today 6:00 AM'
-  }
-];
-
-export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBackToHome }) {
+export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBackToHome, onUpdateUser }) {
   // Mode: 'retail' (household fresh market) | 'bulk' (50kg+ institutional forward requisitions) | 'tracking' (live cold-chain order tracking) | 'services'
   const [marketMode, setMarketMode] = useState(() => {
     if (window.location.hash === '#services') return 'services';
@@ -223,7 +71,8 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
   // =========================================================================
   // 1. RETAIL CUSTOMER STATE
   // =========================================================================
-  const [products, setProducts] = useState(FALLBACK_PRODUCTS);
+  const [products, setProducts] = useState([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
   const [zones, setZones] = useState([]);
   const [selectedZone, setSelectedZone] = useState('zone-mvp');
   const [searchQuery, setSearchQuery] = useState('');
@@ -232,6 +81,46 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [orderConfirmed, setOrderConfirmed] = useState(null);
   const [checkoutSubmitting, setCheckoutSubmitting] = useState(false);
+
+  // Profile Edit State
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState(currentUser?.name || 'Customer');
+  const [profilePhone, setProfilePhone] = useState(currentUser?.phone || '');
+  const [profileDetail, setProfileDetail] = useState(currentUser?.detail || 'MVP Colony Ward');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileSaveSuccess, setProfileSaveSuccess] = useState(false);
+
+  useEffect(() => {
+    if (currentUser) {
+      setProfileName(currentUser.name || 'Customer');
+      setProfilePhone(currentUser.phone || '');
+      setProfileDetail(currentUser.detail || 'MVP Colony Ward');
+    }
+  }, [currentUser]);
+
+  const handleSaveProfile = async (e) => {
+    if (e) e.preventDefault();
+    if (!profileName.trim()) return;
+
+    setIsSavingProfile(true);
+    try {
+      const updated = await dbUpdateProfile({
+        full_name: profileName.trim(),
+        phone: profilePhone.trim(),
+        detail: profileDetail.trim()
+      });
+      if (updated && onUpdateUser) {
+        onUpdateUser(updated);
+      }
+      setProfileSaveSuccess(true);
+      setTimeout(() => setProfileSaveSuccess(false), 3000);
+      setIsEditingProfile(false);
+    } catch (err) {
+      console.error('Failed to update profile:', err);
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   // =========================================================================
   // 1B. CUSTOMER SERVICES & QUALITY ASSURANCE STATE
@@ -243,15 +132,7 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
   const [activeCrateModal, setActiveCrateModal] = useState(false);
   const [activeContractDeskModal, setActiveContractDeskModal] = useState(false);
   const [subscriptionPlan, setSubscriptionPlan] = useState('biweekly-family'); // 'weekly-single' | 'biweekly-family' | 'institutional'
-  const [userSubscriptions, setUserSubscriptions] = useState([
-    {
-      id: 'SUB-FD-101',
-      title: 'Family Fresh Farm Basket (7kg Assorted)',
-      schedule: 'Every Tuesday & Friday Morning (06:30 AM)',
-      hub: 'MVP Colony Cluster Hub',
-      status: 'Active Subscription'
-    }
-  ]);
+  const [userSubscriptions, setUserSubscriptions] = useState([]);
 
   // =========================================================================
   // 2. BULK ORDER STATE (Integrated from BulkCustomerPage)
@@ -265,80 +146,13 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
   const [requisitionSubmitted, setRequisitionSubmitted] = useState(false);
 
   // Matched Farmer Offers with Countdown Timers
-  const [matchedOffers, setMatchedOffers] = useState([
-    {
-      offerId: 'OFFER-FD-501',
-      farmerName: 'Ramesh Varma',
-      cluster: 'Kasimkota Agro-Hub (Anakapalli)',
-      crop: 'Hybrid Tomato (S-12)',
-      offeredQtyKg: 300,
-      collarPrice: 28,
-      marketSpotPrice: 38,
-      matchScore: 98,
-      distanceKm: 22,
-      timeLimitMinutes: 114,
-      trustTier: 'Tier A+ (98.4%)',
-      eCropVerified: true,
-      status: 'pending'
-    },
-    {
-      offerId: 'OFFER-FD-502',
-      farmerName: 'Suresh Maddala',
-      cluster: 'Govada Cluster (Chodavaram)',
-      crop: 'Fresh Hill Potatoes & Onions',
-      offeredQtyKg: 500,
-      collarPrice: 26,
-      marketSpotPrice: 35,
-      matchScore: 94,
-      distanceKm: 28,
-      timeLimitMinutes: 165,
-      trustTier: 'Tier A (96.2%)',
-      eCropVerified: true,
-      status: 'pending'
-    }
-  ]);
+  const [matchedOffers, setMatchedOffers] = useState([]);
 
   // Active Locked Orders & UPI Escrow Ledger
-  const [activeOrders, setActiveOrders] = useState([
-    {
-      orderId: 'BLK-ORD-4401',
-      farmerName: 'Lakshmi Kameswari',
-      cluster: 'Pendurthi Farm Valley',
-      crop: 'Fresh Palak & Green Leafy Bunches',
-      quantityKg: 150,
-      agreedPrice: 22,
-      totalAmount: 3300,
-      escrowStatus: 'Locked in UPI Escrow',
-      scheduledDelivery: 'Today 06:15 AM',
-      fulfillmentStatus: 'In Transit via 3PL'
-    },
-    {
-      orderId: 'BLK-ORD-4392',
-      farmerName: 'Venkat Rao',
-      cluster: 'Sabbavaram Valley',
-      crop: 'Spicy G4 Green Chilies',
-      quantityKg: 80,
-      agreedPrice: 42,
-      totalAmount: 3360,
-      escrowStatus: 'Released upon Dock Inspection',
-      scheduledDelivery: 'Yesterday',
-      fulfillmentStatus: 'Delivered & Accepted'
-    }
-  ]);
+  const [activeOrders, setActiveOrders] = useState([]);
 
   // Morning 3PL Logistics & Tamper-Proof QR Bags
-  const [dispatches, setDispatches] = useState([
-    {
-      dispatchId: 'DISP-3PL-101',
-      driver: 'K. Prasad (Porter 3PL AP31TE9910)',
-      crates: 12,
-      totalWeightKg: 300.0,
-      departureTime: '05:30 AM',
-      estArrival: '06:20 AM',
-      tamperSealsVerified: true,
-      status: 'Docked at Kitchen Bay #2'
-    }
-  ]);
+  const [dispatches, setDispatches] = useState([]);
 
   // =========================================================================
   // 1C. CUSTOMER ORDER TRACKING STATE
@@ -347,87 +161,98 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
   const [trackingSearchQuery, setTrackingSearchQuery] = useState('');
   const [activeOtpModalOrder, setActiveOtpModalOrder] = useState(null);
   const [activeTelemetryOrder, setActiveTelemetryOrder] = useState(null);
-  const [trackedOrders, setTrackedOrders] = useState([
-    {
-      orderId: 'ORD-8941',
-      type: 'retail',
-      placedAt: 'Today 05:40 AM',
-      items: [
-        { name: 'Hybrid Vine Tomato (S-12)', qty: '2 kg', price: 56 },
-        { name: 'Organic Fresh Palak (Spinach)', qty: '1 bunch', price: 22 },
-        { name: 'Purple Round Brinjal (Vankaya)', qty: '1.5 kg', price: 39 }
-      ],
-      totalAmount: 117,
-      farmerName: 'Ramesh Varma',
-      farmerVillage: 'Kasimkota, Anakapalli',
-      farmerTier: 'Tier A+ (98.4%)',
-      hubName: 'MVP Colony Kirana Cluster Hub #1',
-      hubAddress: 'Shop #12, Shivaji Park Road, Sector 3, MVP Colony',
-      hubPhone: '+91 891 255-4411',
-      pickupSlot: 'Today 07:00 AM - 10:00 AM',
-      pickupPin: 'FD-4821',
-      status: 'Ready for Pickup at Hub',
-      carrier: 'Porter Electric Reefer Van',
-      vehicleNumber: 'AP-31-TE-1042',
-      transitTemp: '9.6°C (Nominal 8-12°C)',
-      currentStep: 5,
-      steps: [
-        { title: 'Sunrise Harvest at Kasimkota Field', time: '05:30 AM', done: true },
-        { title: 'Digital QR Bagging & Gross Weight Sealed', time: '05:45 AM', done: true },
-        { title: '3PL Solar Reefer Farmgate Pickup', time: '06:00 AM', done: true },
-        { title: 'Cold-Chain Line-Haul Transit (9.6°C Active)', time: '06:20 AM', done: true },
-        { title: 'Neighborhood Kirana Hub Intake & Staged in Bin #4', time: '06:40 AM', done: true, active: true },
-        { title: 'Customer Dual-OTP Handshake & Escrow Release', time: 'Ready for Pickup', done: false }
-      ]
-    },
-    {
-      orderId: 'BLK-ORD-4401',
-      type: 'bulk',
-      placedAt: 'Yesterday 04:30 PM (Forward Requisition)',
-      items: [
-        { name: 'Hybrid Tomato (Grade A)', qty: '100 kg (4 Crates)', price: 2800 }
-      ],
-      totalAmount: 2800,
-      farmerName: 'Suresh Maddala',
-      farmerVillage: 'Govada, Chodavaram',
-      farmerTier: 'Tier A+ (97.5%)',
-      hubName: 'Novotel Varun Beach Kitchen Bay #2',
-      hubAddress: 'Beach Road, Maharanipeta, Visakhapatnam',
-      hubPhone: '+91 891 282-2222',
-      pickupSlot: 'Today 06:45 AM (Morning Shift)',
-      pickupPin: 'DOCK-9914',
-      status: 'In Transit via 3PL Reefer',
-      carrier: 'Porter Electric Reefer Van',
-      driverName: 'Suresh Maddala (+91 98480 33441)',
-      vehicleNumber: 'AP-31-TV-8821',
-      transitTemp: '10.2°C (Optimal Chill)',
-      currentStep: 4,
-      estArrival: 'In 18 mins (06:45 AM)',
-      steps: [
-        { title: 'Forward Requisition Matched & Escrow Funded', time: 'Yesterday 05:00 PM', done: true },
-        { title: 'Dawn Harvest & Calibrated Crate Weighing', time: '05:15 AM', done: true },
-        { title: 'Farmgate 3PL Reefer Loading & Tamper Tagging', time: '05:45 AM', done: true },
-        { title: 'Cold-Chain Line-Haul Transit (Anandapuram Corridor)', time: '06:15 AM', done: true, active: true },
-        { title: 'Kitchen Receiving Bay Weighbridge & Tamper Scan', time: 'Est. 06:45 AM', done: false },
-        { title: 'Instant UPI Escrow Payout Released to Farmer', time: 'Pending Scan', done: false }
-      ]
-    }
-  ]);
+  const [trackedOrders, setTrackedOrders] = useState([]);
 
-  // Load products and zones from Supabase
+  // Load products, zones and live orders from Supabase
   useEffect(() => {
     async function loadData() {
-      const liveProducts = await dbFetchProducts();
-      if (liveProducts && liveProducts.length > 0) {
-        setProducts(liveProducts);
+      setLoadingProducts(true);
+      try {
+        const liveProducts = await dbFetchProducts();
+        if (liveProducts && liveProducts.length > 0) {
+          setProducts(liveProducts);
+        } else {
+          setProducts([]);
+        }
+      } catch (_) {
+        setProducts([]);
+      } finally {
+        setLoadingProducts(false);
       }
-      const liveZones = await dbFetchZones();
-      if (liveZones && liveZones.length > 0) {
-        setZones(liveZones);
+
+      try {
+        const liveZones = await dbFetchZones();
+        if (liveZones && liveZones.length > 0) {
+          setZones(liveZones);
+        }
+      } catch (_) {}
+
+      if (currentUser?.email) {
+        try {
+          const liveOrders = await dbFetchOrders({ email: currentUser.email });
+          if (liveOrders && liveOrders.length > 0) {
+            const mapped = liveOrders.map(o => {
+              const isDelivered = o.status === 'delivered';
+              const isDispatched = o.status === 'dispatched';
+              const isCancelled = o.status === 'cancelled';
+              const otpCode = o.pickup_otp || '';
+
+              let currentStep = 1;
+              let statusLabel = 'Order Confirmed (Awaiting Harvest)';
+              if (isDelivered) {
+                currentStep = 6;
+                statusLabel = 'Delivered & Escrow Released';
+              } else if (isDispatched) {
+                currentStep = 4;
+                statusLabel = 'In Transit via 3PL Reefer';
+              } else if (isCancelled) {
+                currentStep = 0;
+                statusLabel = 'Order Cancelled';
+              }
+
+              return {
+                orderId: o.id.startsWith('ORD-') ? o.id : ('ORD-' + o.id.slice(0, 8).toUpperCase()),
+                rawOrderId: o.id,
+                type: o.role === 'bulk' ? 'bulk' : 'retail',
+                placedAt: o.created_at ? new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today',
+                items: [{ name: o.crop_name, qty: `${o.quantity_kg} kg`, price: Number(o.total_price) || 0 }],
+                totalAmount: Number(o.total_price) || 0,
+                farmerName: 'Verified Agro-Cluster Farmer',
+                farmerVillage: 'Kasimkota, Anakapalli',
+                farmerTier: 'Tier A+ (98.4%)',
+                hubName: o.zones?.name || 'Designated Kirana Hub',
+                hubAddress: 'Neighborhood Cluster Hub Depot',
+                hubPhone: '+91 891 255-4411',
+                pickupSlot: 'Today 07:00 AM - 10:00 AM',
+                pickupPin: `FD-${otpCode}`,
+                status: statusLabel,
+                carrier: 'Porter Electric Reefer Van',
+                vehicleNumber: 'AP-31-TE-1042',
+                transitTemp: '9.8°C (Nominal)',
+                currentStep,
+                steps: [
+                  { title: 'Order Confirmed & Escrow Held', time: 'Dawn', done: !isCancelled },
+                  { title: 'Digital Weight & Tamper Seal Tagged', time: '05:45 AM', done: isDispatched || isDelivered, active: !isDispatched && !isDelivered && !isCancelled },
+                  { title: 'Reefer Van Transit (AP31TE1042)', time: '06:00 AM', done: isDispatched || isDelivered, active: isDispatched },
+                  { title: 'Depot Intake Verification', time: '06:30 AM', done: isDelivered, active: isDispatched },
+                  { title: 'Ready at Kirana Hub Bay', time: '07:00 AM', done: isDelivered, active: isDispatched },
+                  { title: 'Customer Pickup Handshake & Settlement', time: isDelivered ? 'Completed' : 'Pending OTP', done: isDelivered }
+                ]
+              };
+            });
+            setTrackedOrders(mapped);
+          } else {
+            setTrackedOrders([]);
+          }
+        } catch (_) {
+          setTrackedOrders([]);
+        }
+      } else {
+        setTrackedOrders([]);
       }
     }
     loadData();
-  }, []);
+  }, [currentUser]);
 
   // Vegetable dropdown options
   const VEGETABLE_DROPDOWN_OPTIONS = [
@@ -540,32 +365,75 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
   const handleCheckout = async () => {
     if (cartItems.length === 0) return;
 
+    if (!currentUser) {
+      if (onOpenAuth) {
+        onOpenAuth();
+      }
+      return;
+    }
+
     setCheckoutSubmitting(true);
-    const buyerName = currentUser?.name || 'Customer (' + (currentUser?.email || 'Walk-in') + ')';
-    const buyerEmail = currentUser?.email || 'customer.pickup@farmdirect.in';
+    const buyerName = currentUser?.name || currentUser?.user_metadata?.full_name || currentUser?.email?.split('@')[0] || 'Customer';
+    const buyerEmail = currentUser.email;
     const primaryCrop = cartItems.map(i => `${i.product.name} (${i.quantity} ${i.product.unit})`).join(', ');
 
-    await dbCreateOrder({
+    const newOrder = await dbCreateOrder({
       buyerName,
       buyerEmail,
       role: 'consumer',
       cropName: primaryCrop,
       quantityKg: Math.round(totalQuantity),
+      totalPrice: Math.round(totalPrice),
       totalAmount: Math.round(totalPrice),
-      status: 'pending_pickup',
+      status: 'pending',
+      zoneId: selectedZone,
       zone: selectedZone
     });
 
-    const mockPin = Math.floor(1000 + Math.random() * 9000);
+    const orderId = newOrder?.id || '';
+    const otpCode = newOrder?.pickup_otp || '';
     const zoneName = zones.find(z => z.id === selectedZone)?.name || 'MVP Colony Cluster Hub';
+    const orderDisplayId = orderId ? (orderId.startsWith('ORD-') ? orderId : `ORD-${orderId.slice(0, 8).toUpperCase()}`) : ('ORD-' + Math.floor(10000 + Math.random() * 90000));
 
     setOrderConfirmed({
-      orderId: 'ORD-' + Math.floor(10000 + Math.random() * 90000),
-      pickupOtp: mockPin,
+      orderId: orderDisplayId,
+      pickupOtp: otpCode,
       zoneName,
       items: cartItems,
       totalPrice
     });
+
+    // Add into live trackedOrders so it immediately appears in the Tracking view
+    const newTrackedOrder = {
+      orderId: orderDisplayId,
+      rawOrderId: orderId,
+      type: 'retail',
+      placedAt: 'Just now',
+      items: cartItems.map(i => ({ name: i.product.name, qty: `${i.quantity} ${i.product.unit}`, price: i.subtotal })),
+      totalAmount: Math.round(totalPrice),
+      farmerName: cartItems[0]?.product?.farmer_name || 'Verified Agro-Cluster Farmer',
+      farmerVillage: cartItems[0]?.product?.village || 'Kasimkota, Anakapalli',
+      farmerTier: cartItems[0]?.product?.trust_tier || 'Tier A+ (98.4%)',
+      hubName: zoneName,
+      hubAddress: 'Designated Kirana Hub Depot',
+      hubPhone: '+91 891 255-4411',
+      pickupSlot: 'Today 07:00 AM - 10:00 AM',
+      pickupPin: `FD-${otpCode}`,
+      status: 'Order Confirmed (Awaiting Harvest)',
+      carrier: 'Porter Electric Reefer Van',
+      vehicleNumber: 'AP-31-TE-1042',
+      transitTemp: '9.6°C (Nominal)',
+      currentStep: 1,
+      steps: [
+        { title: 'Order Confirmed & Escrow Held', time: 'Just now', done: true },
+        { title: 'Harvest & Farmgate Weighing', time: 'Dawn Harvest', done: false, active: true },
+        { title: '3PL Solar Reefer Line-Haul Transit', time: 'Pending Dispatch', done: false },
+        { title: `Depot Intake at ${zoneName}`, time: 'Pending Arrival', done: false },
+        { title: 'Ready at Kirana Hub Bay', time: 'Awaiting Intake', done: false },
+        { title: 'Customer Dual-OTP Handshake & Escrow Release', time: 'Ready for Pickup', done: false }
+      ]
+    };
+    setTrackedOrders(prev => [newTrackedOrder, ...prev]);
 
     setCheckoutSubmitting(false);
     setCart({});
@@ -576,8 +444,30 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
   };
 
   // Bulk Requisition Submit
-  const handleSubmitRequisition = (e) => {
+  const handleSubmitRequisition = async (e) => {
     e.preventDefault();
+    if (!currentUser) {
+      if (onOpenAuth) {
+        onOpenAuth();
+      }
+      return;
+    }
+
+    const buyerName = currentUser?.name || currentUser?.user_metadata?.full_name || currentUser?.email?.split('@')[0] || 'Institutional Anchor';
+    const buyerEmail = currentUser.email;
+    const totalCost = reqQty * targetCeilingPrice;
+
+    // Save genuine bulk requisition to Supabase
+    await dbCreateOrder({
+      buyerName,
+      buyerEmail,
+      role: 'bulk',
+      cropName: reqCrop,
+      quantityKg: reqQty,
+      totalPrice: totalCost,
+      status: 'pending'
+    });
+
     const newOffer = {
       offerId: 'OFFER-FD-' + Math.floor(503 + Math.random() * 50),
       farmerName: 'Appala Raju',
@@ -866,11 +756,24 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
                 )}
               </div>
 
-              {filteredProducts.length === 0 ? (
-                <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#111D16] border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <Sprout className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-                  <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">No produce matches your search</h4>
-                  <p className="text-xs text-slate-400 mt-1">Try searching for tomato, spinach, brinjal, or reset filter.</p>
+              {loadingProducts ? (
+                <div className="p-12 text-center rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                  <div className="animate-spin w-8 h-8 border-2 border-[#185844] border-t-transparent rounded-full mx-auto mb-3" />
+                  <h4 className="text-sm font-bold text-[#102F27]">Loading Produce Catalog...</h4>
+                </div>
+              ) : products.length === 0 ? (
+                <div className="p-12 text-center rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                  <Sprout className="w-12 h-12 text-[#78947F]/50 mx-auto mb-3" />
+                  <h4 className="text-base font-bold text-[#102F27]">Produce Catalog Currently Empty</h4>
+                  <p className="text-xs text-[#78947F] mt-1 max-w-md mx-auto">
+                    Local farmers have not logged any harvests yet. When registered farmers log their morning harvest through the Farmer Portal, fresh produce will appear here automatically.
+                  </p>
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="p-12 text-center rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                  <Sprout className="w-12 h-12 text-[#78947F]/50 mx-auto mb-3" />
+                  <h4 className="text-sm font-bold text-[#102F27]">No produce matches your search</h4>
+                  <p className="text-xs text-[#78947F] mt-1">Try searching for tomato, spinach, brinjal, or reset filter.</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1188,67 +1091,77 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {matchedOffers.map(offer => (
-                  <div
-                    key={offer.offerId}
-                    className="bg-white dark:bg-[#111D16] p-5 rounded-3xl border border-slate-200 dark:border-indigo-500/20 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-300/40">
-                          {offer.offerId}
+              {matchedOffers.length === 0 ? (
+                <div className="p-12 text-center rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                  <ShieldCheck className="w-12 h-12 text-[#78947F]/50 mx-auto mb-3" />
+                  <h4 className="text-base font-bold text-[#102F27]">No Matched Farmer Offers</h4>
+                  <p className="text-xs text-[#78947F] mt-1 max-w-md mx-auto">
+                    Post a procurement requisition above to automatically match with regional farmer clusters.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {matchedOffers.map(offer => (
+                    <div
+                      key={offer.offerId}
+                      className="bg-white dark:bg-[#111D16] p-5 rounded-3xl border border-slate-200 dark:border-indigo-500/20 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between mb-3">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-300/40">
+                            {offer.offerId}
+                          </span>
+                          <div className="flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 font-mono">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{offer.timeLimitMinutes} min lock</span>
+                          </div>
+                        </div>
+
+                        <h4 className="text-base font-bold text-slate-900 dark:text-white mb-1">
+                          {offer.crop} ({offer.offeredQtyKg} kg)
+                        </h4>
+
+                        <div className="text-xs text-slate-500 space-y-1 mb-4">
+                          <p>Farmer: <strong className="text-slate-800 dark:text-slate-200">{offer.farmerName}</strong> ({offer.trustTier})</p>
+                          <p>Corridor: {offer.cluster} • {offer.distanceKm} km</p>
+                        </div>
+
+                        {/* Pricing Comparison */}
+                        <div className="p-3 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs mb-4">
+                          <div>
+                            <span className="text-[10px] text-slate-400 block">Collar Floor Price</span>
+                            <span className="text-sm font-black text-emerald-600 font-mono">₹{offer.collarPrice}/kg</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 block">Open Mandi Spot</span>
+                            <span className="text-sm font-semibold line-through text-slate-400 font-mono">₹{offer.marketSpotPrice}/kg</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                        <span className="text-xs font-mono font-bold text-slate-600 dark:text-slate-300">
+                          Total: ₹{offer.offeredQtyKg * offer.collarPrice}
                         </span>
-                        <div className="flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 font-mono">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>{offer.timeLimitMinutes} min lock</span>
-                        </div>
-                      </div>
 
-                      <h4 className="text-base font-bold text-slate-900 dark:text-white mb-1">
-                        {offer.crop} ({offer.offeredQtyKg} kg)
-                      </h4>
-
-                      <div className="text-xs text-slate-500 space-y-1 mb-4">
-                        <p>Farmer: <strong className="text-slate-800 dark:text-slate-200">{offer.farmerName}</strong> ({offer.trustTier})</p>
-                        <p>Corridor: {offer.cluster} • {offer.distanceKm} km</p>
-                      </div>
-
-                      {/* Pricing Comparison */}
-                      <div className="p-3 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs mb-4">
-                        <div>
-                          <span className="text-[10px] text-slate-400 block">Collar Floor Price</span>
-                          <span className="text-sm font-black text-emerald-600 font-mono">₹{offer.collarPrice}/kg</span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-slate-400 block">Open Mandi Spot</span>
-                          <span className="text-sm font-semibold line-through text-slate-400 font-mono">₹{offer.marketSpotPrice}/kg</span>
-                        </div>
+                        {offer.status === 'locked' ? (
+                          <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold">
+                            ✓ Offer Locked in Escrow
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handleLockOffer(offer)}
+                            className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 shadow-md flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Accept & Lock Escrow</span>
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                      <span className="text-xs font-mono font-bold text-slate-600 dark:text-slate-300">
-                        Total: ₹{offer.offeredQtyKg * offer.collarPrice}
-                      </span>
-
-                      {offer.status === 'locked' ? (
-                        <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold">
-                          ✓ Offer Locked in Escrow
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => handleLockOffer(offer)}
-                          className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 shadow-md flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Accept & Lock Escrow</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1381,7 +1294,14 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {activeOrders.map(order => (
+                      {activeOrders.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="p-8 text-center text-xs text-[#78947F]">
+                            No active contracts or locked escrow records found. Matched requisitions will appear here.
+                          </td>
+                        </tr>
+                      ) : (
+                        activeOrders.map(order => (
                         <tr key={order.orderId} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
                           <td className="p-3.5 font-mono font-bold text-indigo-600 dark:text-indigo-400">
                             {order.orderId}
@@ -1407,7 +1327,7 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
                             </span>
                           </td>
                         </tr>
-                      ))}
+                      )))}
                     </tbody>
                   </table>
                 </div>
@@ -1427,32 +1347,38 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {dispatches.map(disp => (
-                  <div key={disp.dispatchId} className="bg-white dark:bg-[#111D16] p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">{disp.dispatchId}</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                        {disp.status}
-                      </span>
-                    </div>
-
-                    <div className="text-xs space-y-1 text-slate-600 dark:text-slate-400">
-                      <p>Carrier: <strong>{disp.driver}</strong></p>
-                      <p>Load: {disp.crates} Tamper-Proof Crates ({disp.totalWeightKg} kg total)</p>
-                      <p>Arrival: {disp.estArrival} IST</p>
-                    </div>
-
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2 text-emerald-600">
-                        <QrCode className="w-4 h-4" />
-                        <span className="font-semibold">QR Tamper Seals Intact</span>
+              {dispatches.length === 0 ? (
+                <div className="p-8 text-center rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 text-xs text-[#78947F]">
+                  No active 3PL cold-chain dispatches for your delivery bay at this time.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {dispatches.map(disp => (
+                    <div key={disp.dispatchId} className="bg-white dark:bg-[#111D16] p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">{disp.dispatchId}</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                          {disp.status}
+                        </span>
                       </div>
-                      <span className="font-mono text-[11px] text-slate-400">PIN: 4892</span>
+
+                      <div className="text-xs space-y-1 text-slate-600 dark:text-slate-400">
+                        <p>Carrier: <strong>{disp.driver}</strong></p>
+                        <p>Load: {disp.crates} Tamper-Proof Crates ({disp.totalWeightKg} kg total)</p>
+                        <p>Arrival: {disp.estArrival} IST</p>
+                      </div>
+
+                      <div className="p-3 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2 text-emerald-600">
+                          <QrCode className="w-4 h-4" />
+                          <span className="font-semibold">QR Tamper Seals Intact</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-400">PIN: 4892</span>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1542,25 +1468,33 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {userSubscriptions.map(sub => (
-                <div key={sub.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-xs text-slate-900 dark:text-white">{sub.title}</span>
-                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                        {sub.status}
-                      </span>
+            {userSubscriptions.length === 0 ? (
+              <div className="p-8 text-center rounded-2xl bg-[#FAF6EF] border border-[#78947F]/30 text-xs text-[#78947F]">
+                <Calendar className="w-8 h-8 text-[#78947F]/50 mx-auto mb-2" />
+                <p className="font-bold text-[#102F27]">No Active Vegetable Subscriptions</p>
+                <p className="mt-1">Subscribe to a recurring family basket to receive scheduled harvests directly from local farms.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {userSubscriptions.map(sub => (
+                  <div key={sub.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs text-slate-900 dark:text-white">{sub.title}</span>
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                          {sub.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Deliveries: <span className="font-semibold text-slate-700 dark:text-slate-200">{sub.schedule}</span>
+                      </p>
+                      <p className="text-[10px] text-emerald-600 font-mono">Assigned Hub: {sub.hub}</p>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Deliveries: <span className="font-semibold text-slate-700 dark:text-slate-200">{sub.schedule}</span>
-                    </p>
-                    <p className="text-[10px] text-emerald-600 font-mono">Assigned Hub: {sub.hub}</p>
+                    <span className="text-[10px] font-mono text-slate-400">{sub.id}</span>
                   </div>
-                  <span className="text-[10px] font-mono text-slate-400">{sub.id}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 6 Grid Customer Services Cards */}
@@ -1896,7 +1830,30 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
 
           {/* Tracked Orders List */}
           <div className="space-y-5">
-            {trackedOrders
+            {trackedOrders.length === 0 ? (
+              <div className="p-12 text-center rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                <Clock className="w-12 h-12 text-[#78947F]/50 mx-auto mb-3" />
+                <h4 className="text-base font-bold text-[#102F27]">No Orders Placed Yet</h4>
+                <p className="text-xs text-[#78947F] mt-1 max-w-md mx-auto">
+                  You have not placed any orders yet. Add fresh produce from the retail catalog or post a bulk requisition to track cold-chain progress here.
+                </p>
+              </div>
+            ) : trackedOrders
+              .filter(o => trackingFilter === 'all' ? true : o.type === trackingFilter)
+              .filter(o => {
+                if (!trackingSearchQuery.trim()) return true;
+                const q = trackingSearchQuery.toLowerCase();
+                return o.orderId.toLowerCase().includes(q) || 
+                       o.items.some(i => i.name.toLowerCase().includes(q)) ||
+                       o.farmerName.toLowerCase().includes(q) ||
+                       o.hubName.toLowerCase().includes(q);
+              }).length === 0 ? (
+              <div className="p-8 text-center rounded-3xl bg-[#FAF6EF] border border-[#78947F]/30 shadow-sm">
+                <Clock className="w-10 h-10 text-[#78947F]/50 mx-auto mb-2" />
+                <p className="text-sm font-bold text-[#102F27]">No orders match your filter</p>
+                <p className="text-xs text-[#78947F] mt-1">Try resetting the filter or search query.</p>
+              </div>
+            ) : trackedOrders
               .filter(o => trackingFilter === 'all' ? true : o.type === trackingFilter)
               .filter(o => {
                 if (!trackingSearchQuery.trim()) return true;
@@ -2703,75 +2660,179 @@ export default function CustomerPage({ currentUser, onSignOut, onOpenAuth, onBac
       {profileModalOpen && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in"
-          onClick={() => setProfileModalOpen(false)}
+          onClick={() => {
+            setProfileModalOpen(false);
+            setIsEditingProfile(false);
+          }}
         >
           <div 
             className="w-full max-w-sm bg-white dark:bg-[#111D16] rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-emerald-500/30 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Customer Account</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Customer Account</h3>
+                {profileSaveSuccess && (
+                  <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                    <Check className="w-3 h-3" /> Updated!
+                  </span>
+                )}
+              </div>
               <button
-                onClick={() => setProfileModalOpen(false)}
+                onClick={() => {
+                  setProfileModalOpen(false);
+                  setIsEditingProfile(false);
+                }}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-bold text-base shadow-md">
-                {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'C'}
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {currentUser?.name || 'Customer Account'}
-                </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
-                  {currentUser?.email || 'customer@farmdirect.in'}
-                </p>
-                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] uppercase font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                  Role: Customer (Retail & Bulk)
-                </span>
-              </div>
-            </div>
+            {!isEditingProfile ? (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-bold text-base shadow-md">
+                    {profileName ? profileName.charAt(0).toUpperCase() : 'C'}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {profileName}
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                      {currentUser?.email || (profilePhone ? `+91 ${profilePhone}` : 'customer@farmdirect.in')}
+                    </p>
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] uppercase font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      Role: Customer (Retail & Bulk)
+                    </span>
+                  </div>
+                </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Assigned Hub:</span>
-                <span className="font-semibold text-slate-700 dark:text-slate-200">MVP Colony Ward (Cluster #1)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Order Capabilities:</span>
-                <span className="font-semibold text-slate-700 dark:text-slate-200">Retail Crate + 50kg+ Bulk</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Platform Status:</span>
-                <span className="font-bold text-emerald-600">Verified Consumer</span>
-              </div>
-            </div>
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Delivery Address:</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[160px] text-right">
+                      {profileDetail}
+                    </span>
+                  </div>
+                  {profilePhone && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-400">Contact Phone:</span>
+                      <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{profilePhone}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Assigned Hub:</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">MVP Colony Ward (Cluster #1)</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Order Capabilities:</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">Retail Crate + 50kg+ Bulk</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Platform Status:</span>
+                    <span className="font-bold text-emerald-600">Verified Consumer</span>
+                  </div>
+                </div>
 
-            {currentUser ? (
-              <button
-                onClick={() => {
-                  setProfileModalOpen(false);
-                  onSignOut();
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 border border-rose-200 dark:border-rose-900/50 flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
+                <div className="pt-1 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(true)}
+                    className="w-full py-2 px-3 rounded-xl text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Profile Details</span>
+                  </button>
+
+                  {!currentUser && (
+                    <button
+                      onClick={() => {
+                        setProfileModalOpen(false);
+                        onOpenAuth('login');
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
+                    >
+                      <span>Login to Existing Account</span>
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => {
+                      setProfileModalOpen(false);
+                      if (onSignOut) {
+                        onSignOut();
+                      } else if (onBackToHome) {
+                        onBackToHome();
+                      }
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 border border-rose-200 dark:border-rose-900/50 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Log Out / Sign Out</span>
+                  </button>
+                </div>
+              </>
             ) : (
-              <button
-                onClick={() => {
-                  setProfileModalOpen(false);
-                  onOpenAuth('login');
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-md"
-              >
-                <span>Login to Existing Account</span>
-              </button>
+              <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Delivery Locality / Street Address
+                  </label>
+                  <input
+                    type="text"
+                    value={profileDetail}
+                    onChange={(e) => setProfileDetail(e.target.value)}
+                    placeholder="e.g. MVP Colony Sector 4, Flat 201"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Contact Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={profilePhone}
+                    onChange={(e) => setProfilePhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="pt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(false)}
+                    className="flex-1 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingProfile}
+                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isSavingProfile ? 'Saving...' : 'Save Profile'}</span>
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         </div>

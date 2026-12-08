@@ -282,20 +282,18 @@ Logistics Specifications:
     title: 'Platform Administration, Access Control & Credentials',
     keywords: [
       'admin', 'credentials', 'login', 'email', 'password', 'security',
-      'supabase', 'tables', 'database', 'roles', 'audit', 'admin.farmdirect.in'
+      'supabase', 'tables', 'database', 'roles', 'audit', 'rbac'
     ],
     summary: 'Strict system administrator access protocol and live Supabase activities management.',
     content: `FarmDirect 2.0 enforces role-based access control (RBAC) across Farmers, Customers, Kirana Merchants, and System Administrators:
 
-1. System Admin Credentials:
-   - In accordance with platform governance, System Admin access is exclusively accessible with:
-     * Email: Admin.farmdirect.in
-     * Password: [Configured Master Passcode]
-   - The admin panel is completely hidden from public login and registration options to prevent unauthorized access.
+1. System Admin Access Control:
+   - System Admin access is provisioned securely via authenticated Supabase credentials with the verified role 'admin' in the profiles ledger.
+   - The admin panel is completely hidden from public menus and restricted to authenticated sessions with administrator privileges.
 2. Admin Database Management:
    - Live Supabase connection inspector provides real-time audit logs, active order dispatches, user registries, and settlement records across 8 relational tables.
 3. User Credential Flow:
-   - Customers and Bulk buyers share unified credentials; once logged in, customer accounts can seamlessly switch between household retail and 50kg+ bulk forward orders.`,
+   - All users register genuine accounts with validated passwords. Customers and Bulk buyers share unified credentials; once logged in, customer accounts can seamlessly switch between household retail and 50kg+ bulk forward orders.`,
     action: {
       label: 'Open Admin Console',
       hash: '#admin',

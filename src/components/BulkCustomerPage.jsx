@@ -665,28 +665,34 @@ export default function BulkCustomerPage({ currentUser, onSignOut, onOpenAuth, o
               </div>
             </div>
 
-            {currentUser ? (
+            <div className="pt-1 space-y-2">
+              {!currentUser && (
+                <button
+                  onClick={() => {
+                    setProfileModalOpen(false);
+                    onOpenAuth('login');
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 cursor-pointer shadow-sm transition-colors"
+                >
+                  Sign In to Save Account
+                </button>
+              )}
+
               <button
                 onClick={() => {
                   setProfileModalOpen(false);
-                  onSignOut();
+                  if (onSignOut) {
+                    onSignOut();
+                  } else if (onBackToHome) {
+                    onBackToHome();
+                  }
                 }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 border border-rose-200 dark:border-rose-900/50 flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
+                <span>Log Out / Sign Out</span>
               </button>
-            ) : (
-              <button
-                onClick={() => {
-                  setProfileModalOpen(false);
-                  onOpenAuth('login');
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 cursor-pointer"
-              >
-                Sign In to Save Account
-              </button>
-            )}
+            </div>
           </div>
         </div>
       )}

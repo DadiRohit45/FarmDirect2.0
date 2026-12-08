@@ -159,6 +159,15 @@ export default function App() {
     }
   };
 
+  const handleUpdateUser = (updatedUser) => {
+    setCurrentUser(updatedUser);
+    try {
+      localStorage.setItem('farmdirect_user', JSON.stringify(updatedUser));
+    } catch (e) {
+      console.warn('Failed to save updated user:', e);
+    }
+  };
+
   const navigateToView = (view) => {
     setCurrentView(view);
     window.location.hash = `#${view}`;
@@ -180,6 +189,7 @@ export default function App() {
             onSignOut={handleSignOut}
             onOpenAuth={handleOpenAuth}
             onBackToHome={navigateToHome}
+            onUpdateUser={handleUpdateUser}
           />
         ) : currentView === 'farmer' ? (
           <FarmerPage
@@ -187,6 +197,7 @@ export default function App() {
             onSignOut={handleSignOut}
             onOpenAuth={handleOpenAuth}
             onBackToHome={navigateToHome}
+            onUpdateUser={handleUpdateUser}
           />
         ) : currentView === 'kirana' ? (
           <KiranaHubPage
@@ -194,6 +205,7 @@ export default function App() {
             onSignOut={handleSignOut}
             onOpenAuth={handleOpenAuth}
             onBackToHome={navigateToHome}
+            onUpdateUser={handleUpdateUser}
           />
         ) : (
           <>
@@ -264,7 +276,7 @@ export default function App() {
         />
       )}
 
-      {/* Kisan-Mitra AI Assistant Chatbot with RAG Knowledge Engine */}
+      {/* Sprout Grounded RAG Knowledge Assistant (Gemini 1.5 Flash) */}
       <AIAssistantChatbot
         currentUser={currentUser}
         onNavigate={navigateToView}
